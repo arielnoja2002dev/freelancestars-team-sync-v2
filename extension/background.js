@@ -652,6 +652,39 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === "TEAM_SYNC_ASSIGN_TASK" && msg.taskId) {
+    chrome.tabs.query({ url: "https://*.freelancestars.org/design_tasks*", active: true }, async (activeTabs) => {
+      let target = (activeTabs || []).find((t) => t && t.id != null);
+      if (!target) {
+        const allTabs = await chrome.tabs.query({ url: "https://*.freelancestars.org/design_tasks*" });
+        target = (allTabs || []).find((t) => t && t.id != null);
+      }
+      if (!target || target.id == null) {
+        sendResponse({ ok: false, error: "Open freelancestars.org/design_tasks first." });
+        return;
+      }
+      try {
+        const res = await chrome.tabs.sendMessage(target.id, {
+          type: "TEAM_SYNC_ASSIGN_TASK",
+          taskId: msg.taskId,
+        });
+        sendResponse(res || { ok: true, assigned: false });
+      } catch {
+        try {
+          await chrome.scripting.executeScript({ target: { tabId: target.id }, files: ["content.js"] });
+          const res = await chrome.tabs.sendMessage(target.id, {
+            type: "TEAM_SYNC_ASSIGN_TASK",
+            taskId: msg.taskId,
+          });
+          sendResponse(res || { ok: true, assigned: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: err?.message || "Could not reach /design_tasks tab." });
+        }
+      }
+    });
+    return true;
+  }
+
   if ((msg.type === "TEAM_SYNC_OPEN_TASK" || msg.type === "TEAM_SYNC_SCROLL_TO_TASK") && msg.taskId) {
     chrome.tabs.query({ url: "https://*.freelancestars.org/design_tasks*" }, async (tabs) => {
       for (const tab of tabs || []) {

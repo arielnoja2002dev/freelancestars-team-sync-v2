@@ -985,6 +985,84 @@ function createTeamSyncServer(options = {}) {
           return;
         }
 
+        if (msg.type === "accept_open_task") {
+          const rawTask = msg.task && typeof msg.task === "object" ? msg.task : msg;
+          const taskId = cleanStr(rawTask.taskId, 80);
+          if (!isSafeTaskKey(taskId)) {
+            sendJson(ws, { type: "error", message: "Invalid task ID." });
+            return;
+          }
+          const existing = Object.hasOwn(room.tasks, taskId) ? room.tasks[taskId] : null;
+          if (existing && existing.teamStatus === "done") {
+            sendJson(ws, { type: "error", message: "Task is already marked as done." });
+            return;
+          }
+          const myLower = meta.name.toLowerCase();
+          if (
+            existing &&
+            existing.teamStatus === "in_progress" &&
+            existing.assignee &&
+            existing.assignee.toLowerCase() !== myLower
+          ) {
+            sendJson(ws, {
+              type: "error",
+              message: `Task is already accepted by ${existing.assignee}.`,
+            });
+            return;
+          }
+          const activeOpen = Object.values(room.tasks).find(
+            (t) =>
+              t &&
+              t.source === "opentask" &&
+              t.teamStatus === "in_progress" &&
+              t.assignee &&
+              t.assignee.trim().toLowerCase() === myLower &&
+              t.taskId !== taskId
+          );
+          if (activeOpen) {
+            sendJson(ws, {
+              type: "error",
+              message: "Release or assign your current Open task first.",
+            });
+            return;
+          }
+          if (!existing && Object.keys(room.tasks).length >= MAX_STORED_TASKS) {
+            sendJson(ws, { type: "error", message: "Session task storage limit reached." });
+            return;
+          }
+          const now = new Date().toISOString();
+          room.tasks[taskId] = {
+            taskId,
+            createdAt: cleanStr(rawTask.createdAt, 80),
+            deliveryDate: cleanStr(rawTask.deliveryDate, 80),
+            project: cleanStr(rawTask.project, 120),
+            type: cleanStr(rawTask.type, 80),
+            siteStatus: cleanStr(rawTask.siteStatus, 40) || "open",
+            hasRocket: Boolean(rawTask.hasRocket),
+            source: "opentask",
+            teamStatus: "in_progress",
+            assignee: meta.name,
+            acceptedAt: now,
+            completedBy: null,
+            completedAt: null,
+            firstSeenAt: existing ? existing.firstSeenAt : now,
+            lastSeenAt: now,
+          };
+          broadcastState(room, `${meta.name} opened ${taskId}`);
+          return;
+        }
+
+        if (msg.type === "assign_open_task") {
+          const taskId = cleanStr(msg.taskId, 80);
+          const task =
+            isSafeTaskKey(taskId) && Object.hasOwn(room.tasks, taskId) ? room.tasks[taskId] : null;
+          if (task && task.source === "opentask" && task.teamStatus !== "done") {
+            delete room.tasks[taskId];
+            broadcastState(room, `${meta.name} assigned ${taskId}`);
+          }
+          return;
+        }
+
         if (msg.type === "release_task") {
           const taskId = cleanStr(msg.taskId, 80);
           const task =
@@ -1008,10 +1086,14 @@ function createTeamSyncServer(options = {}) {
             return;
           }
 
-          task.teamStatus = "open";
-          task.assignee = null;
-          task.acceptedAt = null;
-          broadcastState(room, `${meta.name} released ${task.taskId}`);
+          if (task.source === "opentask") {
+            delete room.tasks[taskId];
+          } else {
+            task.teamStatus = "open";
+            task.assignee = null;
+            task.acceptedAt = null;
+          }
+          broadcastState(room, `${meta.name} released ${taskId}`);
           return;
         }
 

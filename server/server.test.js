@@ -437,6 +437,32 @@ test("REL-H5: Task state machine enforces release_task and complete_task invaria
     alice.send(JSON.stringify({ type: "complete_task", taskId: "T-10" }));
     assert.match((await alice.nextMessage()).message, /already marked as done/i);
 
+    // OpenTask team locking: accept_open_task locks for team, release_task unlocks, assign_open_task clears
+    bob.send(
+      JSON.stringify({
+        type: "accept_open_task",
+        task: { taskId: "OPEN-55", project: "Open Flyer", type: "New" },
+      })
+    );
+    const openAcceptState = await bob.nextMessage();
+    await alice.nextMessage();
+    assert.equal(openAcceptState.tasks["OPEN-55"].source, "opentask");
+    assert.equal(openAcceptState.tasks["OPEN-55"].teamStatus, "in_progress");
+    assert.equal(openAcceptState.tasks["OPEN-55"].assignee, "BOB");
+
+    alice.send(
+      JSON.stringify({
+        type: "accept_open_task",
+        task: { taskId: "OPEN-55" },
+      })
+    );
+    assert.match((await alice.nextMessage()).message, /already accepted by BOB/i);
+
+    bob.send(JSON.stringify({ type: "release_task", taskId: "OPEN-55" }));
+    const openReleased = await bob.nextMessage();
+    await alice.nextMessage();
+    assert.equal(openReleased.tasks["OPEN-55"], undefined);
+
     // OpenTask completion + Redo removes opentask from room.tasks
     bob.send(
       JSON.stringify({

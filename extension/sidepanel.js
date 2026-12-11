@@ -524,7 +524,6 @@ let openTasksList = [];
 let openTasksLoading = false;
 let openTasksError = null;
 let didAutoSyncOnConnect = false;
-const openTaskStates = new Map(); // taskId -> "open" | "in_progress" | "done"
 
 function setConnectedTab(tab) {
   if (tab === "mytask" && activeConnectedTab === "mytask") {
@@ -815,11 +814,17 @@ function hasCurrentUserActiveTask() {
   );
 }
 
-function hasActiveOpenTask() {
-  for (const status of openTaskStates.values()) {
-    if (status === "in_progress") return true;
-  }
-  return false;
+function hasCurrentUserActiveOpenTask() {
+  const myName = (currentState.name || "").trim().toLowerCase();
+  if (!myName) return false;
+  return Object.values(currentState.tasks || {}).some(
+    (t) =>
+      t &&
+      t.source === "opentask" &&
+      t.teamStatus === "in_progress" &&
+      t.assignee &&
+      t.assignee.trim().toLowerCase() === myName
+  );
 }
 
 function renderOpenTasks() {
@@ -895,25 +900,28 @@ function renderOpenTasks() {
     return;
   }
 
-  const hasActiveOpen = hasActiveOpenTask();
+  const hasActiveOpen = hasCurrentUserActiveOpenTask();
   els.tasksContainer.innerHTML = filtered
     .map((t) => {
-      const localStatus = openTaskStates.get(t.taskId) || "open";
+      const serverTask = currentState.tasks && currentState.tasks[t.taskId];
+      const isEditing = serverTask && serverTask.teamStatus === "in_progress";
+      const isMine = isEditing && serverTask.assignee && serverTask.assignee.toLowerCase() === myName;
+
       let badgeHtml = `<span class="task-badge badge-open">${escapeHtml(t.siteStatus || "Open")}</span>`;
-      if (localStatus === "in_progress") {
-        badgeHtml = `<span class="task-badge badge-progress">Editing</span>`;
+      if (isEditing) {
+        badgeHtml = `<span class="task-badge badge-progress">Editing: ${escapeHtml(serverTask.assignee || "Someone")}</span>`;
       }
 
       const buttons = [];
-      if (localStatus === "open") {
-        const disabledAttr = hasActiveOpen
-          ? ` disabled title="Release or finish your current task first"`
+      if (!isEditing) {
+        const disabledAttr = hasActiveOpen || pendingAccept
+          ? ` disabled title="Release or assign your current Open task first"`
           : "";
         buttons.push(`<button class="btn btn-primary btn-xs" data-act="open_more_open" data-id="${escapeHtml(t.taskId)}"${disabledAttr}>Show More</button>`);
-        buttons.push(`<button class="btn btn-success btn-xs" data-act="complete_open" data-id="${escapeHtml(t.taskId)}"${disabledAttr}>Mark as Done</button>`);
-      } else if (localStatus === "in_progress") {
-        buttons.push(`<button class="btn btn-success btn-xs" data-act="complete_open" data-id="${escapeHtml(t.taskId)}">Mark as Done</button>`);
-        buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release_open" data-id="${escapeHtml(t.taskId)}">Release</button>`);
+        buttons.push(`<button class="btn btn-success btn-xs" data-act="assign_open" data-id="${escapeHtml(t.taskId)}"${disabledAttr}>Assign Task</button>`);
+      } else if (isMine || currentState.isHost) {
+        buttons.push(`<button class="btn btn-success btn-xs" data-act="assign_open" data-id="${escapeHtml(t.taskId)}">Assign Task</button>`);
+        buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release" data-id="${escapeHtml(t.taskId)}">Release</button>`);
       }
       buttons.push(`<button class="btn btn-secondary btn-xs" data-act="copy_id" data-id="${escapeHtml(t.taskId)}">Copy ID</button>`);
 
@@ -1075,30 +1083,51 @@ els.tasksContainer.addEventListener("click", (e) => {
   } else if (act === "goto_open") {
     chrome.runtime.sendMessage({ type: "TEAM_SYNC_SCROLL_TO_TASK", taskId, targetKind: "open_tasks" });
   } else if (act === "open_more_open") {
-    if (hasActiveOpenTask()) {
-      showToast("Release or finish your current task first.");
-      return;
-    }
-    openTaskStates.set(taskId, "in_progress");
-    renderTasks();
-    chrome.runtime.sendMessage({ type: "TEAM_SYNC_OPEN_TASK", taskId, targetKind: "open_tasks" });
-  } else if (act === "complete_open") {
-    const curStatus = openTaskStates.get(taskId) || "open";
-    if (curStatus === "open" && hasActiveOpenTask()) {
-      showToast("Release or finish your current task first.");
+    if (hasCurrentUserActiveOpenTask() || pendingAccept) {
+      showToast("Release or assign your current Open task first.");
       return;
     }
     const openTaskObj = openTasksList.find((t) => t && t.taskId === taskId) || { taskId };
-    sendAction({ type: "complete_open_task", task: openTaskObj }, (ok) => {
+    startPendingAccept();
+    sendAction({ type: "accept_open_task", task: openTaskObj }, (ok) => {
       if (ok) {
-        openTaskStates.delete(taskId);
-        chrome.runtime.sendMessage({ type: "TEAM_SYNC_RETURN_TO_TASKS" });
+        chrome.runtime.sendMessage({ type: "TEAM_SYNC_OPEN_TASK", taskId, targetKind: "open_tasks" });
       }
     });
-  } else if (act === "release_open") {
-    openTaskStates.delete(taskId);
-    renderTasks();
-    chrome.runtime.sendMessage({ type: "TEAM_SYNC_RETURN_TO_TASKS" });
+  } else if (act === "assign_open") {
+    const serverTask = currentState.tasks && currentState.tasks[taskId];
+    const isEditing = serverTask && serverTask.teamStatus === "in_progress";
+    const myLower = (currentState.name || "").trim().toLowerCase();
+    const isMine = isEditing && serverTask.assignee && serverTask.assignee.toLowerCase() === myLower;
+    if (!isEditing && (hasCurrentUserActiveOpenTask() || pendingAccept)) {
+      showToast("Release or assign your current Open task first.");
+      return;
+    }
+    if (isEditing && !isMine && !currentState.isHost) {
+      showToast(`Locked by ${serverTask.assignee || "another teammate"}.`, "error");
+      return;
+    }
+    chrome.runtime.sendMessage({ type: "TEAM_SYNC_ASSIGN_TASK", taskId }, (res) => {
+      if (chrome.runtime.lastError || !res || !res.ok) {
+        showToast(res?.error || "Open freelancestars.org/design_tasks to assign.", "error");
+        return;
+      }
+      if (res.assigned) {
+        sendAction({ type: "assign_open_task", taskId }, () => {
+          taskViewMode = "mytask";
+          if (els.taskModeTabBtn) els.taskModeTabBtn.textContent = "MyTask";
+          renderTasks();
+          showToast("Task assigned! Syncing MyTask...");
+          setTimeout(() => triggerSyncFromTab(false), 900);
+        });
+      } else {
+        const openTaskObj = openTasksList.find((t) => t && t.taskId === taskId) || { taskId };
+        if (!isEditing) {
+          sendAction({ type: "accept_open_task", task: openTaskObj });
+        }
+        showToast("Opened task — click Assign Task again to assign it to you.");
+      }
+    });
   } else if (act === "accept") {
     if (hasCurrentUserActiveTask() || pendingAccept) {
       showToast("Release or finish your current task first.");
@@ -1200,7 +1229,6 @@ function renderAll(showNoteToast = false, showErrorToast = false) {
     }
   } else {
     didAutoSyncOnConnect = false;
-    openTaskStates.clear();
     openTasksList = [];
     openTasksError = null;
     taskViewMode = "mytask";

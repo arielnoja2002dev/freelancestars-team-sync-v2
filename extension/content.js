@@ -309,6 +309,20 @@
     return true;
   }
 
+  function clickAssignTaskOnPage(taskId) {
+    const clickables = Array.from(document.querySelectorAll("button, a, [role='button'], input[type='submit']"));
+    const assignBtn = clickables.find((el) => {
+      const txt = normText(el).toLowerCase();
+      return txt.startsWith("assign task");
+    });
+    if (assignBtn) {
+      assignBtn.click();
+      return { ok: true, assigned: true };
+    }
+    const opened = taskId ? openShowMoreForTask(taskId, "open_tasks") : false;
+    return { ok: true, assigned: false, opened };
+  }
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg) return;
     if (msg.type === "TEAM_SYNC_STATE" && msg.state) {
@@ -327,6 +341,9 @@
       openShowMoreForTask(msg.taskId, msg.targetKind || "my_tasks");
     } else if (msg.type === "TEAM_SYNC_SCROLL_TO_TASK" && msg.taskId) {
       scrollToTaskRow(msg.taskId, msg.targetKind || "my_tasks");
+    } else if (msg.type === "TEAM_SYNC_ASSIGN_TASK") {
+      sendResponse(clickAssignTaskOnPage(msg.taskId));
+      return true;
     }
   });
 
