@@ -143,7 +143,12 @@
 
       <section id="tabMytask" class="tasks-section">
         <div id="taskFilterBar" class="filter-bar">
-          <div class="filter-tabs" role="tablist" aria-label="Task Filters" style="margin-left:auto;">
+          <div class="search-wrap" style="flex:1; min-width:0;">
+            <label for="searchInput" class="sr-only">Search tasks</label>
+            <input id="searchInput" type="text" placeholder="Search Task ID, project..." />
+            <button id="clearSearchBtn" class="btn btn-link search-clear-btn hidden" type="button">Clear</button>
+          </div>
+          <div class="filter-tabs" role="tablist" aria-label="Task Filters" style="flex-shrink:0;">
             <button class="filter-chip active" data-filter="all" type="button" role="tab" aria-selected="true" title="All Active Tasks" aria-label="All Active Tasks">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="8" y1="6" x2="21" y2="6" />
@@ -171,14 +176,6 @@
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
               </svg>
             </button>
-          </div>
-        </div>
-
-        <div class="sync-toolbar">
-          <div class="search-wrap" style="flex:1">
-            <label for="searchInput" class="sr-only">Search tasks</label>
-            <input id="searchInput" type="text" placeholder="Search Task ID, project, or assignee..." />
-            <button id="clearSearchBtn" class="btn btn-link search-clear-btn hidden" type="button">Clear</button>
           </div>
         </div>
 
