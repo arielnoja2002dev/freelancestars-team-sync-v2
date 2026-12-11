@@ -1125,26 +1125,33 @@ els.tasksContainer.addEventListener("click", (e) => {
       showToast(`Locked by ${serverTask.assignee || "another teammate"}.`, "error");
       return;
     }
-    chrome.runtime.sendMessage({ type: "TEAM_SYNC_ASSIGN_TASK", taskId }, (res) => {
-      if (chrome.runtime.lastError || !res || !res.ok) {
-        showToast(res?.error || "Open freelancestars.org/design_tasks to assign.", "error");
-        return;
-      }
-      if (res.assigned) {
-        sendAction({ type: "assign_open_task", taskId }, () => {
-          taskViewMode = "mytask";
-          if (els.taskModeTabBtn) els.taskModeTabBtn.textContent = "MyTask";
-          renderTasks();
-          showToast("Task assigned! Syncing MyTask...");
-          setTimeout(() => triggerSyncFromTab(false), 900);
+    openConfirmModal({
+      title: "Assign task to you?",
+      message: `Assign ${taskId} to your MyTask list?`,
+      okLabel: "Assign Task",
+      onConfirm: () => {
+        chrome.runtime.sendMessage({ type: "TEAM_SYNC_ASSIGN_TASK", taskId }, (res) => {
+          if (chrome.runtime.lastError || !res || !res.ok) {
+            showToast(res?.error || "Open freelancestars.org/design_tasks to assign.", "error");
+            return;
+          }
+          if (res.assigned) {
+            sendAction({ type: "assign_open_task", taskId }, () => {
+              taskViewMode = "mytask";
+              if (els.taskModeTabBtn) els.taskModeTabBtn.textContent = "MyTask";
+              renderTasks();
+              showToast("Task assigned! Syncing MyTask...");
+              setTimeout(() => triggerSyncFromTab(false), 900);
+            });
+          } else {
+            const openTaskObj = openTasksList.find((t) => t && t.taskId === taskId) || { taskId };
+            if (!isEditing) {
+              sendAction({ type: "accept_open_task", task: openTaskObj });
+            }
+            showToast("Opened task — click Assign Task again to assign it to you.");
+          }
         });
-      } else {
-        const openTaskObj = openTasksList.find((t) => t && t.taskId === taskId) || { taskId };
-        if (!isEditing) {
-          sendAction({ type: "accept_open_task", task: openTaskObj });
-        }
-        showToast("Opened task — click Assign Task again to assign it to you.");
-      }
+      },
     });
   } else if (act === "accept") {
     if (hasCurrentUserActiveTask() || pendingAccept) {
