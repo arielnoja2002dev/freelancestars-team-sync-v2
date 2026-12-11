@@ -1,0 +1,957 @@
+const els = {
+  brandTitle: document.getElementById("brandTitle"),
+  statusBadge: document.getElementById("statusBadge"),
+  reloadExtBtn: document.getElementById("reloadExtBtn"),
+  disconnectBtn: document.getElementById("disconnectBtn"),
+  errorBanner: document.getElementById("errorBanner"),
+  setupView: document.getElementById("setupView"),
+  connectedView: document.getElementById("connectedView"),
+  roleJoinBtn: document.getElementById("roleJoinBtn"),
+  roleHostBtn: document.getElementById("roleHostBtn"),
+  connectForm: document.getElementById("connectForm"),
+  nameInput: document.getElementById("nameInput"),
+  joinOnlineSection: document.getElementById("joinOnlineSection"),
+  refreshSessionsBtn: document.getElementById("refreshSessionsBtn"),
+  groupSearchWrap: document.getElementById("groupSearchWrap"),
+  groupSearchInput: document.getElementById("groupSearchInput"),
+  sessionsList: document.getElementById("sessionsList"),
+  hostFormSection: document.getElementById("hostFormSection"),
+  groupNameInput: document.getElementById("groupNameInput"),
+  passwordInput: document.getElementById("passwordInput"),
+  connectBtn: document.getElementById("connectBtn"),
+  toggleServerConfigBtn: document.getElementById("toggleServerConfigBtn"),
+  serverUrlSummary: document.getElementById("serverUrlSummary"),
+  serverConfigBox: document.getElementById("serverConfigBox"),
+  serverUrlInput: document.getElementById("serverUrlInput"),
+  saveServerUrlBtn: document.getElementById("saveServerUrlBtn"),
+  resetServerUrlBtn: document.getElementById("resetServerUrlBtn"),
+  userCount: document.getElementById("userCount"),
+  teamTotalDone: document.getElementById("teamTotalDone"),
+  usersList: document.getElementById("usersList"),
+  sessionIdBadge: document.getElementById("sessionIdBadge"),
+  sessionGroupSummary: document.getElementById("sessionGroupSummary"),
+  passwordStateTag: document.getElementById("passwordStateTag"),
+  passwordForm: document.getElementById("passwordForm"),
+  newPasswordInput: document.getElementById("newPasswordInput"),
+  nonHostSettingNote: document.getElementById("nonHostSettingNote"),
+  tabMytask: document.getElementById("tabMytask"),
+  tabTeam: document.getElementById("tabTeam"),
+  tabSetting: document.getElementById("tabSetting"),
+  searchInput: document.getElementById("searchInput"),
+  clearSearchBtn: document.getElementById("clearSearchBtn"),
+  syncReloadBtn: document.getElementById("syncReloadBtn"),
+  tasksContainer: document.getElementById("tasksContainer"),
+  countAll: document.getElementById("countAll"),
+  countMyDone: document.getElementById("countMyDone"),
+  countAllDone: document.getElementById("countAllDone"),
+  copyDoneIdsBtn: document.getElementById("copyDoneIdsBtn"),
+  confirmModal: document.getElementById("confirmModal"),
+  confirmTitle: document.getElementById("confirmTitle"),
+  confirmMessage: document.getElementById("confirmMessage"),
+  confirmCancelBtn: document.getElementById("confirmCancelBtn"),
+  confirmOkBtn: document.getElementById("confirmOkBtn"),
+  toast: document.getElementById("toast"),
+};
+
+let currentConfig = {
+  name: "",
+  groupName: "",
+  serverUrl: "",
+  defaultServerUrl: "",
+  httpUrl: "",
+  isHost: false,
+};
+let currentState = {
+  status: "disconnected",
+  sessionId: "",
+  name: "",
+  groupName: "",
+  isHost: false,
+  hasPassword: false,
+  tasks: {},
+  users: [],
+  lastError: null,
+  lastNote: null,
+};
+let selectedRoleIsHost = false;
+let activeFilter = "all";
+let searchQuery = "";
+let groupFilterQuery = "";
+let toastTimer = null;
+let pendingAccept = false;
+let pendingAcceptTimer = null;
+
+let availableSessions = [];
+let sessionsLoading = false;
+let sessionsError = null;
+let promptPasswordSessionId = null;
+let coldStartHintTimer = null;
+
+function clearPendingAccept() {
+  if (pendingAcceptTimer) {
+    clearTimeout(pendingAcceptTimer);
+    pendingAcceptTimer = null;
+  }
+  if (pendingAccept) {
+    pendingAccept = false;
+    renderTasks();
+  }
+}
+
+function startPendingAccept() {
+  pendingAccept = true;
+  if (pendingAcceptTimer) clearTimeout(pendingAcceptTimer);
+  pendingAcceptTimer = setTimeout(() => {
+    pendingAcceptTimer = null;
+    if (pendingAccept) {
+      pendingAccept = false;
+      renderTasks();
+      showToast("Action timed out. Please try again.");
+    }
+  }, 5000);
+  renderTasks();
+}
+
+function showToast(text) {
+  if (!text) return;
+  els.toast.textContent = text;
+  els.toast.classList.remove("hidden");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => els.toast.classList.add("hidden"), 2600);
+}
+
+function updateSetupButtonState() {
+  const hasName = els.nameInput.value.trim().length > 0;
+  els.connectBtn.disabled = !hasName;
+}
+
+function updateServerUrlSummary() {
+  const url = currentConfig.serverUrl || currentConfig.defaultServerUrl || "Render Cloud";
+  const shortHost = url.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  els.serverUrlSummary.textContent = `Server: ${shortHost}`;
+  if (document.activeElement !== els.serverUrlInput) {
+    els.serverUrlInput.value = url;
+  }
+}
+
+function hydrateSetupInputsFromConfig(config) {
+  if (!config) return;
+  if (!els.nameInput.value.trim() && config.name) {
+    els.nameInput.value = String(config.name).toUpperCase();
+  }
+  if (!els.groupNameInput.value.trim() && config.groupName) {
+    els.groupNameInput.value = String(config.groupName).toUpperCase();
+  }
+  updateServerUrlSummary();
+  updateSetupButtonState();
+}
+
+function setRole(isHost) {
+  selectedRoleIsHost = isHost;
+  els.roleJoinBtn.classList.toggle("active", !isHost);
+  els.roleHostBtn.classList.toggle("active", isHost);
+  els.roleJoinBtn.setAttribute("aria-selected", String(!isHost));
+  els.roleHostBtn.setAttribute("aria-selected", String(isHost));
+
+  els.joinOnlineSection.classList.toggle("hidden", isHost);
+  els.hostFormSection.classList.toggle("hidden", !isHost);
+  updateSetupButtonState();
+  updateWifiIcon(currentState.status || "disconnected");
+
+  if (!isHost && (currentState.status || "disconnected") === "disconnected") {
+    fetchAvailableSessions();
+  }
+}
+
+function bindUppercaseInput(inputEl) {
+  inputEl.addEventListener("input", () => {
+    const pos = inputEl.selectionStart;
+    inputEl.value = inputEl.value.toUpperCase();
+    if (pos != null) {
+      inputEl.setSelectionRange(pos, pos);
+    }
+    updateSetupButtonState();
+  });
+}
+
+bindUppercaseInput(els.nameInput);
+bindUppercaseInput(els.groupNameInput);
+
+els.roleJoinBtn.addEventListener("click", () => setRole(false));
+els.roleHostBtn.addEventListener("click", () => setRole(true));
+
+function joinSessionWith({ sessionId = "", password = "", isHost = false, groupName = "" }) {
+  const name = els.nameInput.value.trim().toUpperCase();
+  if (!name) {
+    showToast("Please enter your nickname first.");
+    els.nameInput.focus();
+    return;
+  }
+
+  chrome.runtime.sendMessage({
+    type: "TEAM_SYNC_CONNECT",
+    config: {
+      name,
+      groupName,
+      sessionId,
+      password,
+      isHost,
+      serverUrl: currentConfig.serverUrl || currentConfig.defaultServerUrl,
+    },
+  });
+}
+
+els.connectForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!selectedRoleIsHost) return;
+  const groupName = els.groupNameInput.value.trim().toUpperCase();
+  const password = els.passwordInput.value;
+  joinSessionWith({ password, isHost: true, groupName });
+});
+
+function renderSessionsList(showColdStartNote = false) {
+  const showSearch = availableSessions.length > 2 || groupFilterQuery.length > 0;
+  els.groupSearchWrap.classList.toggle("hidden", !showSearch);
+
+  if (sessionsLoading && availableSessions.length === 0) {
+    els.sessionsList.innerHTML = `
+      <div class="sessions-empty">
+        <div>${showColdStartNote ? "Waking up online server... (free tier may take ~30s on first load)" : "Loading available group sessions..."}</div>
+      </div>`;
+    return;
+  }
+
+  if (sessionsError && availableSessions.length === 0) {
+    els.sessionsList.innerHTML = `
+      <div class="sessions-empty">
+        <div>${escapeHtml(sessionsError)}</div>
+        <button id="retrySessionsBtn" class="btn btn-secondary btn-xs" type="button">Retry</button>
+      </div>`;
+    document.getElementById("retrySessionsBtn")?.addEventListener("click", () => {
+      fetchAvailableSessions(true);
+    });
+    return;
+  }
+
+  const filtered = availableSessions.filter((s) => {
+    if (!groupFilterQuery) return true;
+    const hay = `${s.groupName || ""} ${s.hostName || ""} ${s.sessionId || ""}`.toLowerCase();
+    return hay.includes(groupFilterQuery);
+  });
+
+  if (filtered.length === 0) {
+    els.sessionsList.innerHTML = `
+      <div class="sessions-empty">
+        <div>${
+          availableSessions.length === 0
+            ? "No active group sessions right now. Switch to <strong>I am Host</strong> to start one."
+            : "No group sessions match your search."
+        }</div>
+      </div>`;
+    return;
+  }
+
+  els.sessionsList.innerHTML = filtered
+    .map((s) => {
+      const isPrompting = promptPasswordSessionId === s.sessionId;
+      const lockBadge = s.hasPassword
+        ? `<span class="session-lock-tag" title="Password required">Locked</span>`
+        : "";
+      const userLabel = `${s.userCount || 0} online`;
+      const taskLabel = `${s.taskCount || 0} task${s.taskCount === 1 ? "" : "s"}`;
+
+      return `
+        <article class="session-card" data-session-id="${escapeHtml(s.sessionId)}">
+          <div class="session-card-top">
+            <div class="session-info">
+              <div class="session-name-row">
+                <span class="session-name">${escapeHtml(s.groupName || "TEAM SYNC")}</span>
+                ${lockBadge}
+              </div>
+              <div class="session-meta">Host: ${escapeHtml(s.hostName || "Unknown")} · ${userLabel} · ${taskLabel}</div>
+            </div>
+            ${
+              isPrompting
+                ? ""
+                : `<button class="btn btn-primary btn-xs" type="button" data-join-session="${escapeHtml(s.sessionId)}" data-locked="${s.hasPassword ? "1" : "0"}">Join</button>`
+            }
+          </div>
+          ${
+            isPrompting
+              ? `<div class="session-password-row">
+                   <input type="password" class="session-pass-input" data-pass-for="${escapeHtml(s.sessionId)}" placeholder="Enter session password" />
+                   <button class="btn btn-primary btn-xs" type="button" data-confirm-join="${escapeHtml(s.sessionId)}">Go</button>
+                   <button class="btn btn-ghost btn-xs" type="button" data-cancel-join="1">Cancel</button>
+                 </div>`
+              : ""
+          }
+        </article>
+      `;
+    })
+    .join("");
+
+  if (promptPasswordSessionId) {
+    const input = els.sessionsList.querySelector(
+      `input[data-pass-for="${CSS.escape(promptPasswordSessionId)}"]`
+    );
+    input?.focus();
+  }
+}
+
+function fetchAvailableSessions(isManual = false) {
+  if (sessionsLoading && !isManual) return;
+  sessionsLoading = true;
+  sessionsError = null;
+  els.refreshSessionsBtn?.classList.add("is-spinning");
+  if (coldStartHintTimer) clearTimeout(coldStartHintTimer);
+  coldStartHintTimer = setTimeout(() => {
+    if (sessionsLoading) renderSessionsList(true);
+  }, 2500);
+
+  if (availableSessions.length === 0) {
+    renderSessionsList(false);
+  }
+
+  chrome.runtime.sendMessage(
+    {
+      type: "TEAM_SYNC_LIST_SESSIONS",
+      serverUrl: currentConfig.serverUrl || currentConfig.defaultServerUrl,
+    },
+    (res) => {
+      sessionsLoading = false;
+      if (coldStartHintTimer) {
+        clearTimeout(coldStartHintTimer);
+        coldStartHintTimer = null;
+      }
+      els.refreshSessionsBtn?.classList.remove("is-spinning");
+
+      if (chrome.runtime.lastError || !res) {
+        sessionsError = "Could not load group sessions.";
+        renderSessionsList(false);
+        return;
+      }
+
+      if (!res.ok) {
+        sessionsError = res.error || "Could not reach online server.";
+        if (isManual) showToast(sessionsError);
+        renderSessionsList(false);
+        return;
+      }
+
+      availableSessions = Array.isArray(res.sessions) ? res.sessions : [];
+      sessionsError = null;
+      if (
+        promptPasswordSessionId &&
+        !availableSessions.some((s) => s.sessionId === promptPasswordSessionId)
+      ) {
+        promptPasswordSessionId = null;
+      }
+      renderSessionsList(false);
+    }
+  );
+}
+
+els.refreshSessionsBtn.addEventListener("click", () => fetchAvailableSessions(true));
+
+els.groupSearchInput.addEventListener("input", (e) => {
+  groupFilterQuery = e.target.value.trim().toLowerCase();
+  renderSessionsList(false);
+});
+
+els.sessionsList.addEventListener("click", (e) => {
+  const joinBtn = e.target.closest("button[data-join-session]");
+  if (joinBtn) {
+    const sessionId = joinBtn.dataset.joinSession;
+    const isLocked = joinBtn.dataset.locked === "1";
+    if (!els.nameInput.value.trim()) {
+      showToast("Please enter your nickname first.");
+      els.nameInput.focus();
+      return;
+    }
+    if (isLocked) {
+      promptPasswordSessionId = sessionId;
+      renderSessionsList(false);
+    } else {
+      joinSessionWith({ sessionId, isHost: false });
+    }
+    return;
+  }
+
+  const confirmBtn = e.target.closest("button[data-confirm-join]");
+  if (confirmBtn) {
+    const sessionId = confirmBtn.dataset.confirmJoin;
+    const passInput = els.sessionsList.querySelector(
+      `input[data-pass-for="${CSS.escape(sessionId)}"]`
+    );
+    const password = passInput ? passInput.value : "";
+    joinSessionWith({ sessionId, password, isHost: false });
+    return;
+  }
+
+  if (e.target.closest("button[data-cancel-join]")) {
+    promptPasswordSessionId = null;
+    renderSessionsList(false);
+  }
+});
+
+els.sessionsList.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.classList.contains("session-pass-input")) {
+    e.preventDefault();
+    const sessionId = e.target.dataset.passFor;
+    joinSessionWith({ sessionId, password: e.target.value, isHost: false });
+  } else if (e.key === "Escape" && promptPasswordSessionId) {
+    promptPasswordSessionId = null;
+    renderSessionsList(false);
+  }
+});
+
+els.toggleServerConfigBtn.addEventListener("click", () => {
+  const isHidden = els.serverConfigBox.classList.toggle("hidden");
+  els.toggleServerConfigBtn.setAttribute("aria-expanded", String(!isHidden));
+  if (!isHidden) {
+    els.serverUrlInput.value = currentConfig.serverUrl || currentConfig.defaultServerUrl || "";
+    els.serverUrlInput.focus();
+  }
+});
+
+els.saveServerUrlBtn.addEventListener("click", () => {
+  const nextUrl = els.serverUrlInput.value.trim();
+  if (!nextUrl) {
+    showToast("Enter a valid server URL.");
+    return;
+  }
+  chrome.runtime.sendMessage({ type: "TEAM_SYNC_SET_SERVER_URL", serverUrl: nextUrl }, (res) => {
+    if (res && res.ok) {
+      currentConfig = res.config || currentConfig;
+      updateServerUrlSummary();
+      els.serverConfigBox.classList.add("hidden");
+      els.toggleServerConfigBtn.setAttribute("aria-expanded", "false");
+      showToast("Server URL saved.");
+      fetchAvailableSessions(true);
+    }
+  });
+});
+
+els.resetServerUrlBtn.addEventListener("click", () => {
+  chrome.runtime.sendMessage({ type: "TEAM_SYNC_SET_SERVER_URL", serverUrl: "" }, (res) => {
+    if (res && res.ok) {
+      currentConfig = res.config || currentConfig;
+      updateServerUrlSummary();
+      showToast("Reset to default Render server.");
+      fetchAvailableSessions(true);
+    }
+  });
+});
+
+function openLeaveConfirm() {
+  if (currentState.isHost) {
+    els.confirmTitle.textContent = "End session for everyone?";
+    els.confirmMessage.textContent =
+      "Leaving as Host will stop this group session and clear synced tasks for all teammates.";
+    els.confirmOkBtn.textContent = "End Session";
+  } else {
+    els.confirmTitle.textContent = "Leave session?";
+    els.confirmMessage.textContent = "You will disconnect from the current group session.";
+    els.confirmOkBtn.textContent = "Leave";
+  }
+  els.confirmModal.classList.remove("hidden");
+  els.confirmCancelBtn.focus();
+}
+
+function closeLeaveConfirm() {
+  els.confirmModal.classList.add("hidden");
+}
+
+els.reloadExtBtn.addEventListener("click", () => {
+  chrome.runtime.reload();
+});
+
+els.disconnectBtn.addEventListener("click", openLeaveConfirm);
+els.confirmCancelBtn.addEventListener("click", closeLeaveConfirm);
+els.confirmOkBtn.addEventListener("click", () => {
+  closeLeaveConfirm();
+  chrome.runtime.sendMessage({ type: "TEAM_SYNC_DISCONNECT" });
+});
+els.confirmModal.addEventListener("click", (e) => {
+  if (e.target === els.confirmModal) closeLeaveConfirm();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !els.confirmModal.classList.contains("hidden")) {
+    closeLeaveConfirm();
+  }
+});
+
+els.passwordForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const password = els.newPasswordInput.value.trim();
+  sendAction({ type: "host_set_password", password }, (ok) => {
+    if (ok) {
+      els.newPasswordInput.value = "";
+      showToast(password ? "Session password updated." : "Session password removed.");
+    }
+  });
+});
+
+let activeConnectedTab = "mytask";
+
+function setConnectedTab(tab) {
+  activeConnectedTab = tab;
+  document.querySelectorAll(".nav-tabs-3 .role-tab").forEach((btn) => {
+    const isActive = btn.dataset.tab === tab;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", String(isActive));
+  });
+  els.tabMytask.classList.toggle("hidden", tab !== "mytask");
+  els.tabTeam.classList.toggle("hidden", tab !== "team");
+  els.tabSetting.classList.toggle("hidden", tab !== "setting");
+}
+
+document.querySelectorAll(".nav-tabs-3 .role-tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setConnectedTab(btn.dataset.tab || "mytask");
+  });
+});
+
+document.querySelectorAll(".filter-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    document.querySelectorAll(".filter-chip").forEach((c) => {
+      const isSelected = c === chip;
+      c.classList.toggle("active", isSelected);
+      c.setAttribute("aria-selected", String(isSelected));
+    });
+    activeFilter = chip.dataset.filter || "all";
+    renderTasks();
+  });
+});
+
+document.querySelector(".filter-bar")?.addEventListener("wheel", (e) => {
+  if (e.deltaY !== 0) {
+    e.currentTarget.scrollLeft += e.deltaY;
+    e.preventDefault();
+  }
+}, { passive: false });
+
+function compareTasksNewestFirst(a, b) {
+  const aSeen = Date.parse(a.firstSeenAt || "") || 0;
+  const bSeen = Date.parse(b.firstSeenAt || "") || 0;
+  if (aSeen !== bSeen) return bSeen - aSeen;
+  const aCreated = a.createdAt || "";
+  const bCreated = b.createdAt || "";
+  const aCreatedMs = Date.parse(aCreated);
+  const bCreatedMs = Date.parse(bCreated);
+  if (!Number.isNaN(aCreatedMs) && !Number.isNaN(bCreatedMs) && aCreatedMs !== bCreatedMs) {
+    return bCreatedMs - aCreatedMs;
+  }
+  if (aCreated !== bCreated) return bCreated.localeCompare(aCreated);
+  return (a.taskId || "").localeCompare(b.taskId || "");
+}
+
+els.copyDoneIdsBtn.addEventListener("click", async () => {
+  const myName = (currentState.name || "").trim().toLowerCase();
+  const myUpper = (currentState.name || "TEAM").trim().toUpperCase();
+  const doneIds = Object.values(currentState.tasks || {})
+    .filter((t) => {
+      if (t.teamStatus !== "done" || !t.taskId) return false;
+      if (activeFilter === "my_done") {
+        const doneOwner = (t.completedBy || t.assignee || "").trim().toLowerCase();
+        return doneOwner === myName;
+      }
+      return true;
+    })
+    .sort(compareTasksNewestFirst)
+    .map((t) => t.taskId);
+
+  if (doneIds.length === 0) {
+    showToast("No done tasks to copy.");
+    return;
+  }
+
+  const output = `${myUpper} COMPLETED TASK ID\n\n${doneIds.join("\n")}`;
+
+  try {
+    await navigator.clipboard.writeText(output);
+    showToast(`Copied ${doneIds.length} done Task ID${doneIds.length === 1 ? "" : "s"}`);
+  } catch {
+    showToast("Could not access clipboard.");
+  }
+});
+
+els.searchInput.addEventListener("input", (e) => {
+  searchQuery = e.target.value.trim().toLowerCase();
+  els.clearSearchBtn.classList.toggle("hidden", !e.target.value);
+  renderTasks();
+});
+
+els.clearSearchBtn.addEventListener("click", () => {
+  els.searchInput.value = "";
+  searchQuery = "";
+  els.clearSearchBtn.classList.add("hidden");
+  renderTasks();
+  els.searchInput.focus();
+});
+
+let isSyncing = false;
+
+function triggerSyncFromTab() {
+  if (isSyncing) return;
+  isSyncing = true;
+  els.syncReloadBtn?.classList.add("is-spinning");
+  if (els.syncReloadBtn) els.syncReloadBtn.disabled = true;
+
+  chrome.runtime.sendMessage({ type: "TEAM_SYNC_SYNC_NOW" }, (res) => {
+    isSyncing = false;
+    els.syncReloadBtn?.classList.remove("is-spinning");
+    if (els.syncReloadBtn) els.syncReloadBtn.disabled = false;
+
+    if (chrome.runtime.lastError) {
+      showToast("Sync failed: " + chrome.runtime.lastError.message);
+      return;
+    }
+    if (res && res.ok) {
+      if (typeof res.taskCount === "number") {
+        showToast(`Synced ${res.taskCount} task${res.taskCount === 1 ? "" : "s"}`);
+      } else {
+        showToast("My tasks synced");
+      }
+    } else {
+      showToast(res?.error || "Open freelancestars.org/design_tasks to sync.");
+    }
+  });
+}
+
+els.syncReloadBtn.addEventListener("click", () => triggerSyncFromTab());
+
+function sendAction(payload, callback) {
+  chrome.runtime.sendMessage({ type: "TEAM_SYNC_ACTION", payload }, (res) => {
+    const runtimeErr = chrome.runtime.lastError?.message;
+    if (runtimeErr || !res || !res.ok) {
+      const errMsg = runtimeErr || res?.error || "Action failed. Check connection.";
+      clearPendingAccept();
+      showToast(errMsg);
+      if (typeof callback === "function") {
+        callback(false, errMsg);
+      }
+      return;
+    }
+    if (typeof callback === "function") {
+      callback(true, null);
+    }
+  });
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function renderUsers() {
+  const users = currentState.users || [];
+  const allTasks = Object.values(currentState.tasks || {});
+  const doneCounts = new Map();
+  let totalDone = 0;
+
+  for (const t of allTasks) {
+    if (t.teamStatus === "done") {
+      totalDone++;
+      const owner = (t.completedBy || t.assignee || "").trim().toLowerCase();
+      if (owner) {
+        doneCounts.set(owner, (doneCounts.get(owner) || 0) + 1);
+      }
+    }
+  }
+
+  els.userCount.textContent = String(users.length);
+  els.teamTotalDone.textContent = `Overall Task Finish: ${totalDone}`;
+  els.usersList.innerHTML = users
+    .map((u) => {
+      const initial = (u.name || "?").trim().charAt(0).toUpperCase();
+      const userDone = doneCounts.get((u.name || "").trim().toLowerCase()) || 0;
+      const hostTag = u.isHost ? `<span class="mini-tag">Host</span>` : "";
+      return `
+        <div class="user-pill">
+          <span class="user-left">
+            <span class="user-avatar">${escapeHtml(initial)}</span>
+            <span class="user-name">${escapeHtml(u.name)}</span>
+          </span>
+          <span class="user-done-count">${userDone} Task Completed</span>
+          <span class="user-role">${hostTag}</span>
+        </div>`;
+    })
+    .join("");
+}
+
+function hasCurrentUserActiveTask() {
+  const myName = (currentState.name || "").trim().toLowerCase();
+  if (!myName) return false;
+  return Object.values(currentState.tasks || {}).some(
+    (t) =>
+      t &&
+      t.teamStatus === "in_progress" &&
+      t.assignee &&
+      t.assignee.trim().toLowerCase() === myName
+  );
+}
+
+function renderTasks() {
+  const allTasks = Object.values(currentState.tasks || {}).sort(compareTasksNewestFirst);
+  const myName = (currentState.name || "").trim().toLowerCase();
+  const hasActiveTask = hasCurrentUserActiveTask();
+
+  let activeCount = 0;
+  let myDoneCount = 0;
+  let allDoneCount = 0;
+
+  for (const t of allTasks) {
+    if (t.teamStatus === "done") {
+      allDoneCount++;
+      const doneOwner = (t.completedBy || t.assignee || "").trim().toLowerCase();
+      if (doneOwner === myName) myDoneCount++;
+    } else {
+      activeCount++;
+    }
+  }
+
+  els.countAll.textContent = String(activeCount);
+  els.countMyDone.textContent = String(myDoneCount);
+  els.countAllDone.textContent = String(allDoneCount);
+
+  const filtered = allTasks.filter((t) => {
+    if (activeFilter === "my_done") {
+      const doneOwner = (t.completedBy || t.assignee || "").trim().toLowerCase();
+      if (t.teamStatus !== "done" || doneOwner !== myName) return false;
+    } else if (activeFilter === "all_done") {
+      if (t.teamStatus !== "done") return false;
+    } else {
+      if (t.teamStatus === "done") return false;
+    }
+
+    if (searchQuery) {
+      const hay = `${t.taskId} ${t.project} ${t.type} ${t.assignee || ""}`.toLowerCase();
+      if (!hay.includes(searchQuery)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    if (allTasks.length === 0) {
+      els.tasksContainer.innerHTML = `
+        <div class="empty-state">
+          <div>No tasks synced yet. Open <strong>freelancestars.org/design_tasks</strong> and click Hot Sync.</div>
+          <div class="task-actions" style="justify-content:center; margin-top:10px;">
+            <button class="btn btn-primary btn-xs" id="emptySyncReloadBtn" type="button">Hot Sync</button>
+          </div>
+        </div>`;
+      document.getElementById("emptySyncReloadBtn")?.addEventListener("click", () => triggerSyncFromTab());
+    } else {
+      els.tasksContainer.innerHTML = `
+        <div class="empty-state">
+          <div>No tasks match your current filter or search.</div>
+          <div class="task-actions" style="justify-content:center; margin-top:10px;">
+            <button class="btn btn-secondary btn-xs" id="emptyClearFilterBtn" type="button">Show All Tasks</button>
+          </div>
+        </div>`;
+      document.getElementById("emptyClearFilterBtn")?.addEventListener("click", () => {
+        activeFilter = "all";
+        searchQuery = "";
+        els.searchInput.value = "";
+        els.clearSearchBtn.classList.add("hidden");
+        document.querySelectorAll(".filter-chip").forEach((c) => {
+          const isSelected = c.dataset.filter === "all";
+          c.classList.toggle("active", isSelected);
+          c.setAttribute("aria-selected", String(isSelected));
+        });
+        renderTasks();
+      });
+    }
+    return;
+  }
+
+  els.tasksContainer.innerHTML = filtered
+    .map((t) => {
+      const isMine = t.assignee && t.assignee.toLowerCase() === myName;
+      let badgeHtml = `<span class="task-badge badge-open">Open</span>`;
+      if (t.teamStatus === "in_progress") {
+        badgeHtml = `<span class="task-badge badge-progress">Editing: ${escapeHtml(t.assignee || "Someone")}</span>`;
+      } else if (t.teamStatus === "done") {
+        badgeHtml = `<span class="task-badge badge-done">Done by ${escapeHtml(t.completedBy || t.assignee || "Team")}</span>`;
+      }
+
+      const buttons = [];
+      if (t.teamStatus === "open") {
+        const acceptDisabledAttr = hasActiveTask || pendingAccept
+          ? ` disabled title="Release or finish your current task first"`
+          : "";
+        buttons.push(`<button class="btn btn-primary btn-xs" data-act="accept" data-id="${escapeHtml(t.taskId)}"${acceptDisabledAttr}>Accept Task</button>`);
+        buttons.push(`<button class="btn btn-success btn-xs" data-act="complete" data-id="${escapeHtml(t.taskId)}"${acceptDisabledAttr}>Mark as Done</button>`);
+      } else if (t.teamStatus === "in_progress" && (isMine || currentState.isHost)) {
+        buttons.push(`<button class="btn btn-success btn-xs" data-act="complete" data-id="${escapeHtml(t.taskId)}">Mark as Done</button>`);
+        buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release" data-id="${escapeHtml(t.taskId)}">Release</button>`);
+        buttons.push(`<button class="btn btn-secondary btn-xs" data-act="copy_id" data-id="${escapeHtml(t.taskId)}">Copy ID</button>`);
+      }
+
+      if (currentState.isHost && t.teamStatus === "in_progress" && !isMine) {
+        buttons.push(`<button class="btn btn-ghost btn-xs" data-act="unlock" data-id="${escapeHtml(t.taskId)}">Host Unlock</button>`);
+      } else if (t.teamStatus === "done" && (activeFilter === "my_done" || activeFilter === "all_done")) {
+        buttons.push(`<button class="btn btn-secondary btn-xs" data-act="redo" data-id="${escapeHtml(t.taskId)}">Redo Task</button>`);
+      }
+
+      const metaParts = [t.project, t.type, t.deliveryDate ? `Due ${t.deliveryDate}` : ""].filter(Boolean);
+
+      return `
+        <article class="task-card">
+          <div class="task-top">
+            <button type="button" class="task-id-btn" data-act="goto" data-id="${escapeHtml(t.taskId)}" title="Jump to task in page">${t.hasRocket ? "🚀 " : ""}${escapeHtml(t.taskId)}</button>
+            ${badgeHtml}
+          </div>
+          <div class="task-meta">${escapeHtml(metaParts.join(" · "))}</div>
+          ${buttons.length ? `<div class="task-actions">${buttons.join("")}</div>` : ""}
+        </article>
+      `;
+    })
+    .join("");
+}
+
+els.tasksContainer.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-act]");
+  if (!btn || btn.disabled) return;
+  const act = btn.dataset.act;
+  const taskId = btn.dataset.id;
+  if (!taskId) return;
+
+  if (act === "goto") {
+    chrome.runtime.sendMessage({ type: "TEAM_SYNC_SCROLL_TO_TASK", taskId });
+  } else if (act === "accept") {
+    if (hasCurrentUserActiveTask() || pendingAccept) {
+      showToast("Release or finish your current task first.");
+      return;
+    }
+    startPendingAccept();
+    sendAction({ type: "accept_task", taskId }, (ok) => {
+      if (ok) {
+        chrome.runtime.sendMessage({ type: "TEAM_SYNC_OPEN_TASK", taskId });
+      }
+    });
+  } else if (act === "release") {
+    sendAction({ type: "release_task", taskId }, (ok) => {
+      if (ok) {
+        chrome.runtime.sendMessage({ type: "TEAM_SYNC_RETURN_TO_TASKS" });
+      }
+    });
+  } else if (act === "complete") {
+    const targetTask = currentState.tasks && currentState.tasks[taskId];
+    if (targetTask && targetTask.teamStatus === "open" && (hasCurrentUserActiveTask() || pendingAccept)) {
+      return;
+    }
+    sendAction({ type: "complete_task", taskId }, (ok) => {
+      if (ok) {
+        chrome.runtime.sendMessage({ type: "TEAM_SYNC_RETURN_TO_TASKS" });
+      }
+    });
+  } else if (act === "unlock") sendAction({ type: "host_unlock_task", taskId });
+  else if (act === "redo") sendAction({ type: "redo_task", taskId });
+  else if (act === "copy_id") {
+    navigator.clipboard
+      .writeText(taskId)
+      .then(() => showToast(`Copied ${taskId}`))
+      .catch(() => showToast("Could not access clipboard."));
+  }
+});
+
+els.tasksContainer.addEventListener(
+  "wheel",
+  (e) => {
+    const actionsRow = e.target.closest(".task-actions");
+    if (actionsRow && actionsRow.scrollWidth > actionsRow.clientWidth && e.deltaY !== 0) {
+      actionsRow.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }
+  },
+  { passive: false }
+);
+
+function updateWifiIcon(status) {
+  if (status === "connected") {
+    els.statusBadge.className = "status-icon status-connected";
+    els.statusBadge.title = "Connected";
+    els.statusBadge.setAttribute("aria-label", "Connected");
+  } else if (status === "connecting") {
+    els.statusBadge.className = "status-icon status-connecting";
+    els.statusBadge.title = "Connecting...";
+    els.statusBadge.setAttribute("aria-label", "Connecting...");
+  } else {
+    els.statusBadge.className = "status-icon status-disconnected";
+    els.statusBadge.title = "Offline";
+    els.statusBadge.setAttribute("aria-label", "Offline");
+  }
+}
+
+function renderAll(showNoteToast = false) {
+  const status = currentState.status || "disconnected";
+  updateWifiIcon(status);
+  updateServerUrlSummary();
+  els.brandTitle.textContent =
+    status === "connected" && currentState.groupName ? currentState.groupName : "Team Sync";
+
+  els.reloadExtBtn.classList.toggle("hidden", status === "connected");
+  els.disconnectBtn.classList.toggle("hidden", status !== "connected");
+  els.setupView.classList.toggle("hidden", status === "connected");
+  els.connectedView.classList.toggle("hidden", status !== "connected");
+
+  if (currentState.lastError) {
+    els.errorBanner.textContent = currentState.lastError;
+    els.errorBanner.classList.remove("hidden");
+  } else {
+    els.errorBanner.classList.add("hidden");
+  }
+
+  if (status === "connected") {
+    els.sessionIdBadge.textContent = currentState.sessionId ? `#${currentState.sessionId}` : "";
+    els.sessionGroupSummary.textContent = currentState.groupName
+      ? `Connected to ${currentState.groupName} (${currentState.isHost ? "Host" : "Member"})`
+      : "";
+    els.passwordStateTag.classList.toggle("hidden", !currentState.hasPassword);
+    els.passwordForm.classList.toggle("hidden", !currentState.isHost);
+    els.nonHostSettingNote.classList.toggle("hidden", Boolean(currentState.isHost));
+    renderUsers();
+    renderTasks();
+    if (showNoteToast && currentState.lastNote) {
+      showToast(currentState.lastNote);
+    }
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || msg.type !== "TEAM_SYNC_STATE") return;
+  const prevNote = currentState.lastNote;
+  currentConfig = msg.config || currentConfig;
+  currentState = msg.state || currentState;
+  if (pendingAcceptTimer) {
+    clearTimeout(pendingAcceptTimer);
+    pendingAcceptTimer = null;
+  }
+  pendingAccept = false;
+  renderAll(Boolean(currentState.lastNote && currentState.lastNote !== prevNote));
+});
+
+chrome.runtime.sendMessage({ type: "TEAM_SYNC_GET_STATE" }, (res) => {
+  if (chrome.runtime.lastError || !res) return;
+  currentConfig = res.config || currentConfig;
+  currentState = res.state || currentState;
+  hydrateSetupInputsFromConfig(currentConfig);
+  setRole(Boolean(currentConfig.isHost));
+  renderAll(false);
+});
+
+setInterval(() => {
+  if (
+    (currentState.status || "disconnected") === "disconnected" &&
+    !selectedRoleIsHost &&
+    !promptPasswordSessionId
+  ) {
+    fetchAvailableSessions(false);
+  }
+}, 8000);
