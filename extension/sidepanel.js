@@ -522,6 +522,7 @@ let taskViewMode = "mytask"; // mytask | opentask
 let openTasksList = [];
 let openTasksLoading = false;
 let openTasksError = null;
+let didAutoSyncOnConnect = false;
 const openTaskStates = new Map(); // taskId -> "open" | "in_progress" | "done"
 
 function setConnectedTab(tab) {
@@ -533,6 +534,8 @@ function setConnectedTab(tab) {
     renderTasks();
     if (taskViewMode === "opentask") {
       fetchOpenTasks(false);
+    } else {
+      triggerSyncFromTab(false);
     }
     return;
   }
@@ -548,6 +551,11 @@ function setConnectedTab(tab) {
   els.tabSetting.classList.toggle("hidden", tab !== "setting");
   if (tab === "mytask") {
     renderTasks();
+    if (taskViewMode === "opentask") {
+      fetchOpenTasks(false);
+    } else {
+      triggerSyncFromTab(false);
+    }
   }
 }
 
@@ -660,8 +668,10 @@ function fetchOpenTasks(isManual = false) {
   if (openTasksLoading) return;
   openTasksLoading = true;
   openTasksError = null;
-  els.syncReloadBtn?.classList.add("is-spinning");
-  if (els.syncReloadBtn) els.syncReloadBtn.disabled = true;
+  if (isManual) {
+    els.syncReloadBtn?.classList.add("is-spinning");
+    if (els.syncReloadBtn) els.syncReloadBtn.disabled = true;
+  }
   if (openTasksList.length === 0) {
     renderTasks();
   }
@@ -695,15 +705,17 @@ function fetchOpenTasks(isManual = false) {
   });
 }
 
-function triggerSyncFromTab() {
+function triggerSyncFromTab(isManual = true) {
   if (taskViewMode === "opentask") {
-    fetchOpenTasks(true);
+    fetchOpenTasks(isManual);
     return;
   }
   if (isSyncing) return;
   isSyncing = true;
-  els.syncReloadBtn?.classList.add("is-spinning");
-  if (els.syncReloadBtn) els.syncReloadBtn.disabled = true;
+  if (isManual) {
+    els.syncReloadBtn?.classList.add("is-spinning");
+    if (els.syncReloadBtn) els.syncReloadBtn.disabled = true;
+  }
 
   Promise.all([sendSyncMessage("my_tasks"), sendSyncMessage("open_tasks")]).then(([myRes, openRes]) => {
     isSyncing = false;
@@ -716,17 +728,19 @@ function triggerSyncFromTab() {
     }
 
     if (myRes && myRes.ok) {
-      const myCount = typeof myRes.taskCount === "number" ? myRes.taskCount : undefined;
-      const openCount =
-        openRes && openRes.ok && typeof openRes.taskCount === "number" ? openRes.taskCount : undefined;
-      showToast(formatSyncToast(myCount, openCount));
-    } else {
+      if (isManual) {
+        const myCount = typeof myRes.taskCount === "number" ? myRes.taskCount : undefined;
+        const openCount =
+          openRes && openRes.ok && typeof openRes.taskCount === "number" ? openRes.taskCount : undefined;
+        showToast(formatSyncToast(myCount, openCount));
+      }
+    } else if (isManual) {
       showToast(myRes?.error || "Open freelancestars.org/design_tasks to sync.", "error");
     }
   });
 }
 
-els.syncReloadBtn.addEventListener("click", () => triggerSyncFromTab());
+els.syncReloadBtn.addEventListener("click", () => triggerSyncFromTab(true));
 
 function sendAction(payload, callback) {
   chrome.runtime.sendMessage({ type: "TEAM_SYNC_ACTION", payload }, (res) => {
@@ -823,11 +837,7 @@ function renderOpenTasks() {
     els.tasksContainer.innerHTML = `
       <div class="empty-state">
         <div>${escapeHtml(openTasksError)}</div>
-        <div class="task-actions" style="justify-content:center; margin-top:10px;">
-          <button class="btn btn-primary btn-xs" id="emptyOpenSyncBtn" type="button">Sync Open Tasks</button>
-        </div>
       </div>`;
-    document.getElementById("emptyOpenSyncBtn")?.addEventListener("click", () => fetchOpenTasks(true));
     return;
   }
 
@@ -845,11 +855,7 @@ function renderOpenTasks() {
             ? "No Open tasks found on <strong>freelancestars.org/design_tasks</strong>."
             : "No Open tasks match your search."
         }</div>
-        <div class="task-actions" style="justify-content:center; margin-top:10px;">
-          <button class="btn btn-primary btn-xs" id="emptyOpenRefreshBtn" type="button">Refresh Open Tasks</button>
-        </div>
       </div>`;
-    document.getElementById("emptyOpenRefreshBtn")?.addEventListener("click", () => fetchOpenTasks(true));
     return;
   }
 
@@ -946,12 +952,8 @@ function renderTasks() {
     if (allTasks.length === 0) {
       els.tasksContainer.innerHTML = `
         <div class="empty-state">
-          <div>No tasks synced yet. Open <strong>freelancestars.org/design_tasks</strong> and click Hot Sync.</div>
-          <div class="task-actions" style="justify-content:center; margin-top:10px;">
-            <button class="btn btn-primary btn-xs" id="emptySyncReloadBtn" type="button">Hot Sync</button>
-          </div>
+          <div>No tasks synced yet. Open <strong>freelancestars.org/design_tasks</strong> to sync automatically or use the refresh button above.</div>
         </div>`;
-      document.getElementById("emptySyncReloadBtn")?.addEventListener("click", () => triggerSyncFromTab());
     } else {
       els.tasksContainer.innerHTML = `
         <div class="empty-state">
@@ -1145,9 +1147,15 @@ function renderAll(showNoteToast = false, showErrorToast = false) {
     els.nonHostSettingNote.classList.toggle("hidden", Boolean(currentState.isHost));
     renderUsers();
     renderTasks();
+    if (!didAutoSyncOnConnect) {
+      didAutoSyncOnConnect = true;
+      triggerSyncFromTab(false);
+    }
     if (showNoteToast && currentState.lastNote) {
       showToast(currentState.lastNote);
     }
+  } else {
+    didAutoSyncOnConnect = false;
   }
 }
 
