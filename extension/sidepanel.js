@@ -874,7 +874,7 @@ function renderOpenTasks() {
         <div class="empty-state">
           <div>No Open tasks match your current filter or search.</div>
           <div class="task-actions" style="justify-content:center; margin-top:10px;">
-            <button class="btn btn-secondary btn-xs" id="emptyOpenClearFilterBtn" type="button">Show All Tasks</button>
+            <button class="empty-link-btn" id="emptyOpenClearFilterBtn" type="button">Show All Tasks</button>
           </div>
         </div>`;
       document.getElementById("emptyOpenClearFilterBtn")?.addEventListener("click", () => {
@@ -994,7 +994,7 @@ function renderTasks() {
         <div class="empty-state">
           <div>No tasks match your current filter or search.</div>
           <div class="task-actions" style="justify-content:center; margin-top:10px;">
-            <button class="btn btn-secondary btn-xs" id="emptyClearFilterBtn" type="button">Show All Tasks</button>
+            <button class="empty-link-btn" id="emptyClearFilterBtn" type="button">Show All Tasks</button>
           </div>
         </div>`;
       document.getElementById("emptyClearFilterBtn")?.addEventListener("click", () => {

@@ -670,6 +670,23 @@ input:focus-visible {
   padding: 5px 8px;
 }
 
+.empty-link-btn {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.empty-link-btn:hover {
+  text-decoration: underline;
+  background: transparent;
+}
+
 .copy-ids-btn {
   display: inline-flex;
   align-items: center;
