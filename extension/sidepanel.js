@@ -44,8 +44,9 @@ const els = {
   syncReloadBtn: document.getElementById("syncReloadBtn"),
   tasksContainer: document.getElementById("tasksContainer"),
   countAll: document.getElementById("countAll"),
-  countMyDone: document.getElementById("countMyDone"),
-  countAllDone: document.getElementById("countAllDone"),
+  doneFilterBtn: document.getElementById("doneFilterBtn"),
+  doneFilterLabel: document.getElementById("doneFilterLabel"),
+  countDone: document.getElementById("countDone"),
   copyDoneIdsBtn: document.getElementById("copyDoneIdsBtn"),
   confirmModal: document.getElementById("confirmModal"),
   confirmTitle: document.getElementById("confirmTitle"),
@@ -77,6 +78,7 @@ let currentState = {
 };
 let selectedRoleIsHost = false;
 let activeFilter = "all";
+let doneViewMode = "my_done"; // my_done | all_done
 let searchQuery = "";
 let groupFilterQuery = "";
 let toastTimer = null;
@@ -567,12 +569,27 @@ document.querySelectorAll(".nav-tabs-3 .role-tab").forEach((btn) => {
 
 document.querySelectorAll(".filter-chip").forEach((chip) => {
   chip.addEventListener("click", () => {
+    const filterKey = chip.dataset.filter || "all";
+    if (filterKey === "done_toggle") {
+      if (activeFilter === "all") {
+        activeFilter = doneViewMode;
+      } else {
+        doneViewMode = doneViewMode === "my_done" ? "all_done" : "my_done";
+        activeFilter = doneViewMode;
+      }
+      if (els.doneFilterLabel) {
+        els.doneFilterLabel.textContent = doneViewMode === "all_done" ? "Team Done" : "My Done";
+      }
+    } else {
+      activeFilter = "all";
+    }
+
     document.querySelectorAll(".filter-chip").forEach((c) => {
-      const isSelected = c === chip;
+      const isSelected =
+        activeFilter === "all" ? c.dataset.filter === "all" : c.dataset.filter === "done_toggle";
       c.classList.toggle("active", isSelected);
       c.setAttribute("aria-selected", String(isSelected));
     });
-    activeFilter = chip.dataset.filter || "all";
     renderTasks();
   });
 });
@@ -840,8 +857,7 @@ function renderOpenTasks() {
     }
   }
   els.countAll.textContent = String(activeCount);
-  els.countMyDone.textContent = String(doneCount);
-  els.countAllDone.textContent = String(doneCount);
+  if (els.countDone) els.countDone.textContent = String(doneCount);
 
   if (openTasksLoading && openTasksList.length === 0) {
     els.tasksContainer.innerHTML = `
@@ -970,8 +986,9 @@ function renderTasks() {
   }
 
   els.countAll.textContent = String(activeCount);
-  els.countMyDone.textContent = String(myDoneCount);
-  els.countAllDone.textContent = String(allDoneCount);
+  if (els.countDone) {
+    els.countDone.textContent = String(doneViewMode === "all_done" ? allDoneCount : myDoneCount);
+  }
 
   const filtered = allTasks.filter((t) => {
     if (activeFilter === "my_done") {
