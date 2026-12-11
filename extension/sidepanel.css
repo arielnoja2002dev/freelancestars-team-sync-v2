@@ -932,12 +932,9 @@ input:focus-visible {
 .session-lock-tag {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 600;
-  background: var(--warning-soft);
+  justify-content: center;
+  padding: 0;
+  background: transparent;
   color: var(--warning);
   flex-shrink: 0;
 }
