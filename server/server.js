@@ -1075,6 +1075,10 @@ function createTeamSyncServer(options = {}) {
             sendJson(ws, { type: "error", message: "Task is already marked as done." });
             return;
           }
+          if (!existing && Object.keys(room.tasks).length >= MAX_STORED_TASKS) {
+            sendJson(ws, { type: "error", message: "Session task storage limit reached." });
+            return;
+          }
           const now = new Date().toISOString();
           room.tasks[taskId] = {
             taskId,

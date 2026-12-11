@@ -220,7 +220,8 @@
     let result = null;
     let usedFetchResult = false;
     try {
-      const response = await fetch(location.href, {
+      const fetchTarget = `${location.origin}/design_tasks`;
+      const response = await fetch(fetchTarget, {
         credentials: "include",
         cache: "no-store",
       });

@@ -987,7 +987,7 @@ function renderTasks() {
   });
 
   if (filtered.length === 0) {
-    if (allTasks.length === 0) {
+    if (allTasks.length === 0 || (activeFilter === "all" && !searchQuery)) {
       els.tasksContainer.innerHTML = `
         <div class="empty-state">
           <div>No tasks synced yet. Open <strong>freelancestars.org/design_tasks</strong> to sync automatically or use the refresh button above.</div>
@@ -1202,6 +1202,16 @@ function renderAll(showNoteToast = false, showErrorToast = false) {
     }
   } else {
     didAutoSyncOnConnect = false;
+    openTaskStates.clear();
+    openTasksList = [];
+    openTasksError = null;
+    taskViewMode = "mytask";
+    activeFilter = "all";
+    doneViewMode = "my_done";
+    searchQuery = "";
+    if (els.taskModeTabBtn) els.taskModeTabBtn.textContent = "MyTask";
+    if (els.searchInput) els.searchInput.value = "";
+    if (els.clearSearchBtn) els.clearSearchBtn.classList.add("hidden");
   }
 }
 

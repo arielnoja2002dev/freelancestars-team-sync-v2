@@ -437,6 +437,23 @@ test("REL-H5: Task state machine enforces release_task and complete_task invaria
     alice.send(JSON.stringify({ type: "complete_task", taskId: "T-10" }));
     assert.match((await alice.nextMessage()).message, /already marked as done/i);
 
+    // OpenTask completion + Redo removes opentask from room.tasks
+    bob.send(
+      JSON.stringify({
+        type: "complete_open_task",
+        task: { taskId: "OPEN-99", project: "Open Logo", type: "New" },
+      })
+    );
+    const openDoneState = await bob.nextMessage();
+    await alice.nextMessage();
+    assert.equal(openDoneState.tasks["OPEN-99"].source, "opentask");
+    assert.equal(openDoneState.tasks["OPEN-99"].teamStatus, "done");
+
+    bob.send(JSON.stringify({ type: "redo_task", taskId: "OPEN-99" }));
+    const openRedoState = await bob.nextMessage();
+    await alice.nextMessage();
+    assert.equal(openRedoState.tasks["OPEN-99"], undefined);
+
     alice.close();
     bob.close();
     host.ws.close();
