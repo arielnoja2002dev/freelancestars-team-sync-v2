@@ -862,6 +862,11 @@ input:focus-visible {
   z-index: 99;
 }
 
+.toast-error {
+  background: var(--danger);
+  color: #ffffff;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition: none !important;

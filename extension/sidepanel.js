@@ -112,12 +112,13 @@ function startPendingAccept() {
   renderTasks();
 }
 
-function showToast(text) {
+function showToast(text, variant = "default") {
   if (!text) return;
   els.toast.textContent = text;
+  els.toast.classList.toggle("toast-error", variant === "error");
   els.toast.classList.remove("hidden");
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => els.toast.classList.add("hidden"), 2600);
+  toastTimer = setTimeout(() => els.toast.classList.add("hidden"), variant === "error" ? 3400 : 2600);
 }
 
 function updateSetupButtonState() {
@@ -894,7 +895,7 @@ function updateWifiIcon(status) {
   }
 }
 
-function renderAll(showNoteToast = false) {
+function renderAll(showNoteToast = false, showErrorToast = false) {
   const status = currentState.status || "disconnected";
   updateWifiIcon(status);
   updateServerUrlSummary();
@@ -906,11 +907,9 @@ function renderAll(showNoteToast = false) {
   els.setupView.classList.toggle("hidden", status === "connected");
   els.connectedView.classList.toggle("hidden", status !== "connected");
 
-  if (currentState.lastError) {
-    els.errorBanner.textContent = currentState.lastError;
-    els.errorBanner.classList.remove("hidden");
-  } else {
-    els.errorBanner.classList.add("hidden");
+  els.errorBanner.classList.add("hidden");
+  if (showErrorToast && currentState.lastError) {
+    showToast(currentState.lastError, "error");
   }
 
   if (status === "connected") {
@@ -932,6 +931,7 @@ function renderAll(showNoteToast = false) {
 chrome.runtime.onMessage.addListener((msg) => {
   if (!msg || msg.type !== "TEAM_SYNC_STATE") return;
   const prevNote = currentState.lastNote;
+  const prevError = currentState.lastError;
   currentConfig = msg.config || currentConfig;
   currentState = msg.state || currentState;
   if (pendingAcceptTimer) {
@@ -939,7 +939,10 @@ chrome.runtime.onMessage.addListener((msg) => {
     pendingAcceptTimer = null;
   }
   pendingAccept = false;
-  renderAll(Boolean(currentState.lastNote && currentState.lastNote !== prevNote));
+  renderAll(
+    Boolean(currentState.lastNote && currentState.lastNote !== prevNote),
+    Boolean(currentState.lastError && currentState.lastError !== prevError)
+  );
 });
 
 chrome.runtime.sendMessage({ type: "TEAM_SYNC_GET_STATE" }, (res) => {
