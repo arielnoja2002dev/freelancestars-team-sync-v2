@@ -19,12 +19,6 @@ const els = {
   groupNameInput: document.getElementById("groupNameInput"),
   passwordInput: document.getElementById("passwordInput"),
   connectBtn: document.getElementById("connectBtn"),
-  toggleServerConfigBtn: document.getElementById("toggleServerConfigBtn"),
-  serverUrlSummary: document.getElementById("serverUrlSummary"),
-  serverConfigBox: document.getElementById("serverConfigBox"),
-  serverUrlInput: document.getElementById("serverUrlInput"),
-  saveServerUrlBtn: document.getElementById("saveServerUrlBtn"),
-  resetServerUrlBtn: document.getElementById("resetServerUrlBtn"),
   userCount: document.getElementById("userCount"),
   teamTotalDone: document.getElementById("teamTotalDone"),
   usersList: document.getElementById("usersList"),
@@ -131,15 +125,6 @@ function updateSetupButtonState() {
   els.connectBtn.disabled = !hasName;
 }
 
-function updateServerUrlSummary() {
-  const url = currentConfig.serverUrl || currentConfig.defaultServerUrl || "Render Cloud";
-  const shortHost = url.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
-  els.serverUrlSummary.textContent = `Server: ${shortHost}`;
-  if (document.activeElement !== els.serverUrlInput) {
-    els.serverUrlInput.value = url;
-  }
-}
-
 function hydrateSetupInputsFromConfig(config) {
   if (!config) return;
   if (!els.nameInput.value.trim() && config.name) {
@@ -148,7 +133,6 @@ function hydrateSetupInputsFromConfig(config) {
   if (!els.groupNameInput.value.trim() && config.groupName) {
     els.groupNameInput.value = String(config.groupName).toUpperCase();
   }
-  updateServerUrlSummary();
   updateSetupButtonState();
 }
 
@@ -430,44 +414,6 @@ els.sessionsList.addEventListener("keydown", (e) => {
     promptPasswordSessionId = null;
     renderSessionsList(false);
   }
-});
-
-els.toggleServerConfigBtn.addEventListener("click", () => {
-  const isHidden = els.serverConfigBox.classList.toggle("hidden");
-  els.toggleServerConfigBtn.setAttribute("aria-expanded", String(!isHidden));
-  if (!isHidden) {
-    els.serverUrlInput.value = currentConfig.serverUrl || currentConfig.defaultServerUrl || "";
-    els.serverUrlInput.focus();
-  }
-});
-
-els.saveServerUrlBtn.addEventListener("click", () => {
-  const nextUrl = els.serverUrlInput.value.trim();
-  if (!nextUrl) {
-    showToast("Enter a valid server URL.");
-    return;
-  }
-  chrome.runtime.sendMessage({ type: "TEAM_SYNC_SET_SERVER_URL", serverUrl: nextUrl }, (res) => {
-    if (res && res.ok) {
-      currentConfig = res.config || currentConfig;
-      updateServerUrlSummary();
-      els.serverConfigBox.classList.add("hidden");
-      els.toggleServerConfigBtn.setAttribute("aria-expanded", "false");
-      showToast("Server URL saved.");
-      fetchAvailableSessions(true);
-    }
-  });
-});
-
-els.resetServerUrlBtn.addEventListener("click", () => {
-  chrome.runtime.sendMessage({ type: "TEAM_SYNC_SET_SERVER_URL", serverUrl: "" }, (res) => {
-    if (res && res.ok) {
-      currentConfig = res.config || currentConfig;
-      updateServerUrlSummary();
-      showToast("Reset to default Render server.");
-      fetchAvailableSessions(true);
-    }
-  });
 });
 
 let pendingConfirmAction = null;
@@ -1281,7 +1227,6 @@ function updateWifiIcon(status) {
 function renderAll(showNoteToast = false, showErrorToast = false) {
   const status = currentState.status || "disconnected";
   updateWifiIcon(status);
-  updateServerUrlSummary();
   els.brandTitle.textContent =
     status === "connected" && currentState.groupName ? currentState.groupName : "Team Sync";
 
