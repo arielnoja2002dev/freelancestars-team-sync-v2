@@ -803,6 +803,13 @@ function hasCurrentUserActiveTask() {
   );
 }
 
+function hasActiveOpenTask() {
+  for (const status of openTaskStates.values()) {
+    if (status === "in_progress") return true;
+  }
+  return false;
+}
+
 function renderOpenTasks() {
   if (openTasksLoading && openTasksList.length === 0) {
     els.tasksContainer.innerHTML = `
@@ -846,6 +853,7 @@ function renderOpenTasks() {
     return;
   }
 
+  const hasActiveOpen = hasActiveOpenTask();
   els.tasksContainer.innerHTML = filtered
     .map((t) => {
       const localStatus = openTaskStates.get(t.taskId) || "open";
@@ -858,8 +866,11 @@ function renderOpenTasks() {
 
       const buttons = [];
       if (localStatus === "open") {
-        buttons.push(`<button class="btn btn-primary btn-xs" data-act="open_more_open" data-id="${escapeHtml(t.taskId)}">Show More</button>`);
-        buttons.push(`<button class="btn btn-success btn-xs" data-act="complete_open" data-id="${escapeHtml(t.taskId)}">Mark as Done</button>`);
+        const disabledAttr = hasActiveOpen
+          ? ` disabled title="Release or finish your current task first"`
+          : "";
+        buttons.push(`<button class="btn btn-primary btn-xs" data-act="open_more_open" data-id="${escapeHtml(t.taskId)}"${disabledAttr}>Show More</button>`);
+        buttons.push(`<button class="btn btn-success btn-xs" data-act="complete_open" data-id="${escapeHtml(t.taskId)}"${disabledAttr}>Mark as Done</button>`);
       } else if (localStatus === "in_progress") {
         buttons.push(`<button class="btn btn-success btn-xs" data-act="complete_open" data-id="${escapeHtml(t.taskId)}">Mark as Done</button>`);
         buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release_open" data-id="${escapeHtml(t.taskId)}">Release</button>`);
@@ -1022,10 +1033,19 @@ els.tasksContainer.addEventListener("click", (e) => {
   } else if (act === "goto_open") {
     chrome.runtime.sendMessage({ type: "TEAM_SYNC_SCROLL_TO_TASK", taskId, targetKind: "open_tasks" });
   } else if (act === "open_more_open") {
+    if (hasActiveOpenTask()) {
+      showToast("Release or finish your current task first.");
+      return;
+    }
     openTaskStates.set(taskId, "in_progress");
     renderTasks();
     chrome.runtime.sendMessage({ type: "TEAM_SYNC_OPEN_TASK", taskId, targetKind: "open_tasks" });
   } else if (act === "complete_open") {
+    const curStatus = openTaskStates.get(taskId) || "open";
+    if (curStatus === "open" && hasActiveOpenTask()) {
+      showToast("Release or finish your current task first.");
+      return;
+    }
     openTaskStates.set(taskId, "done");
     renderTasks();
     chrome.runtime.sendMessage({ type: "TEAM_SYNC_RETURN_TO_TASKS" });
