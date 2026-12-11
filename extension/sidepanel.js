@@ -346,13 +346,21 @@ function fetchAvailableSessions(isManual = false) {
 
       availableSessions = Array.isArray(res.sessions) ? res.sessions : [];
       sessionsError = null;
+      const activePassInput = document.activeElement?.classList?.contains("session-pass-input")
+        ? document.activeElement
+        : null;
       if (
         promptPasswordSessionId &&
         !availableSessions.some((s) => s.sessionId === promptPasswordSessionId)
       ) {
         promptPasswordSessionId = null;
+        showToast("That group session has ended.", "error");
+        renderSessionsList(false);
+        return;
       }
-      renderSessionsList(false);
+      if (!activePassInput) {
+        renderSessionsList(false);
+      }
     }
   );
 }
@@ -955,11 +963,7 @@ chrome.runtime.sendMessage({ type: "TEAM_SYNC_GET_STATE" }, (res) => {
 });
 
 setInterval(() => {
-  if (
-    (currentState.status || "disconnected") === "disconnected" &&
-    !selectedRoleIsHost &&
-    !promptPasswordSessionId
-  ) {
+  if ((currentState.status || "disconnected") === "disconnected" && !selectedRoleIsHost) {
     fetchAvailableSessions(false);
   }
 }, 8000);

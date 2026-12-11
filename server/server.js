@@ -10,7 +10,7 @@ const MAX_STORED_TASKS = 2000;
 const MAX_SESSIONS = 100;
 const HEARTBEAT_INTERVAL_MS = 20000;
 const HOST_PROBE_TIMEOUT_MS = 500;
-const SESSION_IDLE_TTL_MS = 30 * 60 * 1000; // 30 minutes idle cleanup for empty rooms
+const SESSION_IDLE_TTL_MS = 2 * 60 * 1000; // 2 minutes idle cleanup for empty rooms
 const MAX_FAILED_PASSWORD_ATTEMPTS = 5;
 const RATE_LIMIT_WINDOW_MS = 60000;
 
@@ -476,6 +476,7 @@ function createTeamSyncServer(options = {}) {
     const list = [];
     for (const room of sessions.values()) {
       const users = getConnectedUsers(room);
+      if (users.length === 0) continue;
       list.push({
         sessionId: room.sessionId,
         groupName: room.groupName,

@@ -232,6 +232,10 @@ test("V2 Multi-Room: Multiple hosts can create separate groups behind reverse pr
     assert.equal(dataAfter.sessions[0].sessionId, hostB.joined.sessionId);
 
     hostB.ws.close();
+    await new Promise((r) => setTimeout(r, 100));
+    const resEmpty = await httpRequest(srv.port, "/sessions");
+    const dataEmpty = JSON.parse(resEmpty.body);
+    assert.equal(dataEmpty.sessions.length, 0);
   } finally {
     await srv.cleanup();
   }
