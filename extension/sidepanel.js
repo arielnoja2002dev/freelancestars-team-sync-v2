@@ -1040,9 +1040,7 @@ function renderTasks() {
         buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release" data-id="${escapeHtml(t.taskId)}">Release</button>`);
       }
 
-      if (currentState.isHost && t.teamStatus === "in_progress" && !isMine) {
-        buttons.push(`<button class="btn btn-ghost btn-xs" data-act="unlock" data-id="${escapeHtml(t.taskId)}">Host Unlock</button>`);
-      } else if (t.teamStatus === "done" && (activeFilter === "my_done" || activeFilter === "all_done")) {
+      if (t.teamStatus === "done" && (activeFilter === "my_done" || activeFilter === "all_done")) {
         buttons.push(`<button class="btn btn-secondary btn-xs" data-act="redo" data-id="${escapeHtml(t.taskId)}">Redo Task</button>`);
       }
       buttons.push(`<button class="btn btn-secondary btn-xs" data-act="copy_id" data-id="${escapeHtml(t.taskId)}">Copy ID</button>`);
