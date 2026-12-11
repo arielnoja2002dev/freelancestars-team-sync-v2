@@ -578,7 +578,7 @@ document.querySelectorAll(".filter-chip").forEach((chip) => {
         activeFilter = doneViewMode;
       }
       if (els.doneFilterLabel) {
-        els.doneFilterLabel.textContent = doneViewMode === "all_done" ? "Team Done" : "My Done";
+        els.doneFilterLabel.textContent = doneViewMode === "all_done" ? "Team Task" : "My Task";
       }
     } else {
       activeFilter = "all";
