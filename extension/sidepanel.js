@@ -915,7 +915,6 @@ function renderOpenTasks() {
           ? ` disabled title="Release or assign your current Open task first"`
           : "";
         buttons.push(`<button class="btn btn-primary btn-xs" data-act="open_more_open" data-id="${escapeHtml(t.taskId)}"${disabledAttr}>Show More</button>`);
-        buttons.push(`<button class="btn btn-success btn-xs" data-act="assign_open" data-id="${escapeHtml(t.taskId)}"${disabledAttr}>Assign Task</button>`);
       } else if (isMine || currentState.isHost) {
         buttons.push(`<button class="btn btn-success btn-xs" data-act="assign_open" data-id="${escapeHtml(t.taskId)}">Assign Task</button>`);
         buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release" data-id="${escapeHtml(t.taskId)}">Release</button>`);
