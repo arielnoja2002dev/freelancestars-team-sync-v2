@@ -922,10 +922,10 @@ function renderOpenTasks() {
       } else if (localStatus === "in_progress") {
         buttons.push(`<button class="btn btn-success btn-xs" data-act="complete_open" data-id="${escapeHtml(t.taskId)}">Mark as Done</button>`);
         buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release_open" data-id="${escapeHtml(t.taskId)}">Release</button>`);
-        buttons.push(`<button class="btn btn-secondary btn-xs" data-act="copy_id" data-id="${escapeHtml(t.taskId)}">Copy ID</button>`);
       } else if (localStatus === "done" && (activeFilter === "my_done" || activeFilter === "all_done")) {
         buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release_open" data-id="${escapeHtml(t.taskId)}">Redo Task</button>`);
       }
+      buttons.push(`<button class="btn btn-secondary btn-xs" data-act="copy_id" data-id="${escapeHtml(t.taskId)}">Copy ID</button>`);
 
       const metaParts = [t.project, t.type, t.deliveryDate ? `Due ${t.deliveryDate}` : ""].filter(Boolean);
       return `
@@ -1040,7 +1040,6 @@ function renderTasks() {
       } else if (t.teamStatus === "in_progress" && (isMine || currentState.isHost)) {
         buttons.push(`<button class="btn btn-success btn-xs" data-act="complete" data-id="${escapeHtml(t.taskId)}">Mark as Done</button>`);
         buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release" data-id="${escapeHtml(t.taskId)}">Release</button>`);
-        buttons.push(`<button class="btn btn-secondary btn-xs" data-act="copy_id" data-id="${escapeHtml(t.taskId)}">Copy ID</button>`);
       }
 
       if (currentState.isHost && t.teamStatus === "in_progress" && !isMine) {
@@ -1048,6 +1047,7 @@ function renderTasks() {
       } else if (t.teamStatus === "done" && (activeFilter === "my_done" || activeFilter === "all_done")) {
         buttons.push(`<button class="btn btn-secondary btn-xs" data-act="redo" data-id="${escapeHtml(t.taskId)}">Redo Task</button>`);
       }
+      buttons.push(`<button class="btn btn-secondary btn-xs" data-act="copy_id" data-id="${escapeHtml(t.taskId)}">Copy ID</button>`);
 
       const metaParts = [t.project, t.type, t.deliveryDate ? `Due ${t.deliveryDate}` : ""].filter(Boolean);
 
