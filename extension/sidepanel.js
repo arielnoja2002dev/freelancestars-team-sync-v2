@@ -823,17 +823,25 @@ function hasActiveOpenTask() {
 }
 
 function renderOpenTasks() {
-  let activeCount = 0;
-  let doneCount = 0;
-  for (const t of openTasksList) {
-    if (openTaskStates.get(t.taskId) === "done") {
-      doneCount++;
-    } else {
-      activeCount++;
+  const allServerTasks = Object.values(currentState.tasks || {});
+  const myName = (currentState.name || "").trim().toLowerCase();
+  let myDoneCount = 0;
+  let allDoneCount = 0;
+  const doneTaskIds = new Set();
+  for (const t of allServerTasks) {
+    if (t && t.teamStatus === "done") {
+      allDoneCount++;
+      doneTaskIds.add(t.taskId);
+      const doneOwner = (t.completedBy || t.assignee || "").trim().toLowerCase();
+      if (doneOwner === myName) myDoneCount++;
     }
   }
-  els.countAll.textContent = String(activeCount);
-  if (els.countDone) els.countDone.textContent = String(doneCount);
+
+  const activeOpenList = openTasksList.filter((t) => t && !doneTaskIds.has(t.taskId));
+  els.countAll.textContent = String(activeOpenList.length);
+  if (els.countDone) {
+    els.countDone.textContent = String(doneViewMode === "all_done" ? allDoneCount : myDoneCount);
+  }
 
   if (openTasksLoading && openTasksList.length === 0) {
     els.tasksContainer.innerHTML = `
@@ -851,20 +859,14 @@ function renderOpenTasks() {
     return;
   }
 
-  const filtered = openTasksList.filter((t) => {
-    const localStatus = openTaskStates.get(t.taskId) || "open";
-    if (activeFilter === "my_done" || activeFilter === "all_done") {
-      if (localStatus !== "done") return false;
-    } else {
-      if (localStatus === "done") return false;
-    }
+  const filtered = activeOpenList.filter((t) => {
     if (!searchQuery) return true;
     const hay = `${t.taskId || ""} ${t.project || ""} ${t.type || ""}`.toLowerCase();
     return hay.includes(searchQuery);
   });
 
   if (filtered.length === 0) {
-    if (openTasksList.length === 0) {
+    if (activeOpenList.length === 0) {
       els.tasksContainer.innerHTML = `
         <div class="empty-state">
           <div>No Open tasks found on <strong>freelancestars.org/design_tasks</strong>.</div>
@@ -872,7 +874,7 @@ function renderOpenTasks() {
     } else {
       els.tasksContainer.innerHTML = `
         <div class="empty-state">
-          <div>No Open tasks match your current filter or search.</div>
+          <div>No Open tasks match your search.</div>
           <div class="task-actions" style="justify-content:center; margin-top:10px;">
             <button class="empty-link-btn" id="emptyOpenClearFilterBtn" type="button">Show All Tasks</button>
           </div>
@@ -900,8 +902,6 @@ function renderOpenTasks() {
       let badgeHtml = `<span class="task-badge badge-open">${escapeHtml(t.siteStatus || "Open")}</span>`;
       if (localStatus === "in_progress") {
         badgeHtml = `<span class="task-badge badge-progress">Editing</span>`;
-      } else if (localStatus === "done") {
-        badgeHtml = `<span class="task-badge badge-done">Done</span>`;
       }
 
       const buttons = [];
@@ -914,8 +914,6 @@ function renderOpenTasks() {
       } else if (localStatus === "in_progress") {
         buttons.push(`<button class="btn btn-success btn-xs" data-act="complete_open" data-id="${escapeHtml(t.taskId)}">Mark as Done</button>`);
         buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release_open" data-id="${escapeHtml(t.taskId)}">Release</button>`);
-      } else if (localStatus === "done" && (activeFilter === "my_done" || activeFilter === "all_done")) {
-        buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release_open" data-id="${escapeHtml(t.taskId)}">Redo Task</button>`);
       }
       buttons.push(`<button class="btn btn-secondary btn-xs" data-act="copy_id" data-id="${escapeHtml(t.taskId)}">Copy ID</button>`);
 
@@ -938,7 +936,7 @@ function renderTasks() {
   if (els.taskFilterBar) {
     els.taskFilterBar.classList.remove("hidden");
   }
-  if (taskViewMode === "opentask") {
+  if (taskViewMode === "opentask" && activeFilter === "all") {
     renderOpenTasks();
     return;
   }
@@ -956,12 +954,17 @@ function renderTasks() {
       allDoneCount++;
       const doneOwner = (t.completedBy || t.assignee || "").trim().toLowerCase();
       if (doneOwner === myName) myDoneCount++;
-    } else {
+    } else if (t.source !== "opentask") {
       activeCount++;
     }
   }
 
-  els.countAll.textContent = String(activeCount);
+  if (taskViewMode === "opentask") {
+    const doneIds = new Set(allTasks.filter((t) => t.teamStatus === "done").map((t) => t.taskId));
+    els.countAll.textContent = String(openTasksList.filter((t) => t && !doneIds.has(t.taskId)).length);
+  } else {
+    els.countAll.textContent = String(activeCount);
+  }
   if (els.countDone) {
     els.countDone.textContent = String(doneViewMode === "all_done" ? allDoneCount : myDoneCount);
   }
@@ -973,7 +976,7 @@ function renderTasks() {
     } else if (activeFilter === "all_done") {
       if (t.teamStatus !== "done") return false;
     } else {
-      if (t.teamStatus === "done") return false;
+      if (t.teamStatus === "done" || t.source === "opentask") return false;
     }
 
     if (searchQuery) {
@@ -1020,7 +1023,9 @@ function renderTasks() {
       if (t.teamStatus === "in_progress") {
         badgeHtml = `<span class="task-badge badge-progress">Editing: ${escapeHtml(t.assignee || "Someone")}</span>`;
       } else if (t.teamStatus === "done") {
-        badgeHtml = `<span class="task-badge badge-done">Done by ${escapeHtml(t.completedBy || t.assignee || "Team")}</span>`;
+        const sourceLabel = t.source === "opentask" ? "OpenTask" : "MyTask";
+        const ownerLabel = t.completedBy || t.assignee || "Team";
+        badgeHtml = `<span class="task-badge badge-done">${sourceLabel} · ${escapeHtml(ownerLabel)}</span>`;
       }
 
       const buttons = [];
@@ -1066,7 +1071,9 @@ els.tasksContainer.addEventListener("click", (e) => {
   if (!taskId) return;
 
   if (act === "goto") {
-    chrome.runtime.sendMessage({ type: "TEAM_SYNC_SCROLL_TO_TASK", taskId, targetKind: "my_tasks" });
+    const targetTask = currentState.tasks && currentState.tasks[taskId];
+    const targetKind = targetTask && targetTask.source === "opentask" ? "open_tasks" : "my_tasks";
+    chrome.runtime.sendMessage({ type: "TEAM_SYNC_SCROLL_TO_TASK", taskId, targetKind });
   } else if (act === "goto_open") {
     chrome.runtime.sendMessage({ type: "TEAM_SYNC_SCROLL_TO_TASK", taskId, targetKind: "open_tasks" });
   } else if (act === "open_more_open") {
@@ -1083,9 +1090,13 @@ els.tasksContainer.addEventListener("click", (e) => {
       showToast("Release or finish your current task first.");
       return;
     }
-    openTaskStates.set(taskId, "done");
-    renderTasks();
-    chrome.runtime.sendMessage({ type: "TEAM_SYNC_RETURN_TO_TASKS" });
+    const openTaskObj = openTasksList.find((t) => t && t.taskId === taskId) || { taskId };
+    sendAction({ type: "complete_open_task", task: openTaskObj }, (ok) => {
+      if (ok) {
+        openTaskStates.delete(taskId);
+        chrome.runtime.sendMessage({ type: "TEAM_SYNC_RETURN_TO_TASKS" });
+      }
+    });
   } else if (act === "release_open") {
     openTaskStates.delete(taskId);
     renderTasks();
