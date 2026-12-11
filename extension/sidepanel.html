@@ -143,7 +143,7 @@
 
       <section id="tabMytask" class="tasks-section">
         <div id="taskFilterBar" class="filter-bar">
-          <div class="filter-tabs" role="tablist" aria-label="Task Filters">
+          <div class="filter-tabs" role="tablist" aria-label="Task Filters" style="margin-left:auto;">
             <button class="filter-chip active" data-filter="all" type="button" role="tab" aria-selected="true" title="All Active Tasks" aria-label="All Active Tasks">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="8" y1="6" x2="21" y2="6" />
@@ -164,16 +164,8 @@
               </span>
               <span class="chip-count" id="countDone">0</span>
             </button>
-          </div>
-          <div class="filter-actions-group">
-            <button id="copyDoneIdsBtn" class="btn btn-ghost btn-icon-sm" type="button" title="Copy all Done Task IDs (one per line)" aria-label="Copy all Done Task IDs">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-              </svg>
-            </button>
-            <button id="syncReloadBtn" class="btn btn-ghost btn-icon-sm" type="button" title="Hot Sync My tasks & Open tasks" aria-label="Hot Sync My tasks & Open tasks">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <button id="syncReloadBtn" class="filter-chip filter-sync-btn" type="button" title="Hot Sync My tasks & Open tasks" aria-label="Hot Sync My tasks & Open tasks">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="23 4 23 10 17 10" />
                 <polyline points="1 20 1 14 7 14" />
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />

@@ -47,7 +47,6 @@ const els = {
   doneFilterBtn: document.getElementById("doneFilterBtn"),
   doneFilterLabel: document.getElementById("doneFilterLabel"),
   countDone: document.getElementById("countDone"),
-  copyDoneIdsBtn: document.getElementById("copyDoneIdsBtn"),
   confirmModal: document.getElementById("confirmModal"),
   confirmTitle: document.getElementById("confirmTitle"),
   confirmMessage: document.getElementById("confirmMessage"),
@@ -569,7 +568,8 @@ document.querySelectorAll(".nav-tabs-3 .role-tab").forEach((btn) => {
 
 document.querySelectorAll(".filter-chip").forEach((chip) => {
   chip.addEventListener("click", () => {
-    const filterKey = chip.dataset.filter || "all";
+    if (!chip.dataset.filter) return;
+    const filterKey = chip.dataset.filter;
     if (filterKey === "done_toggle") {
       if (activeFilter === "all") {
         activeFilter = doneViewMode;
@@ -626,41 +626,6 @@ function compareTasksNewestFirst(a, b) {
   if (aCreated !== bCreated) return bCreated.localeCompare(aCreated);
   return (a.taskId || "").localeCompare(b.taskId || "");
 }
-
-els.copyDoneIdsBtn.addEventListener("click", async () => {
-  const myName = (currentState.name || "").trim().toLowerCase();
-  const myUpper = (currentState.name || "TEAM").trim().toUpperCase();
-  const doneIds =
-    taskViewMode === "opentask"
-      ? openTasksList
-          .filter((t) => t && t.taskId && openTaskStates.get(t.taskId) === "done")
-          .map((t) => t.taskId)
-      : Object.values(currentState.tasks || {})
-          .filter((t) => {
-            if (t.teamStatus !== "done" || !t.taskId) return false;
-            if (activeFilter === "my_done") {
-              const doneOwner = (t.completedBy || t.assignee || "").trim().toLowerCase();
-              return doneOwner === myName;
-            }
-            return true;
-          })
-          .sort(compareTasksNewestFirst)
-          .map((t) => t.taskId);
-
-  if (doneIds.length === 0) {
-    showToast("No done tasks to copy.");
-    return;
-  }
-
-  const output = `${myUpper} COMPLETED TASK ID\n\n${doneIds.join("\n")}`;
-
-  try {
-    await navigator.clipboard.writeText(output);
-    showToast(`Copied ${doneIds.length} done Task ID${doneIds.length === 1 ? "" : "s"}`);
-  } catch {
-    showToast("Could not access clipboard.");
-  }
-});
 
 els.searchInput.addEventListener("input", (e) => {
   searchQuery = e.target.value.trim().toLowerCase();

@@ -666,6 +666,10 @@ input:focus-visible {
   color: var(--text);
 }
 
+.filter-sync-btn {
+  padding: 5px 8px;
+}
+
 .copy-ids-btn {
   display: inline-flex;
   align-items: center;
