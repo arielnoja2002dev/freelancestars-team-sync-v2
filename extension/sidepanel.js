@@ -84,6 +84,7 @@ let pendingAcceptTimer = null;
 let availableSessions = [];
 let sessionsLoading = false;
 let sessionsError = null;
+let hasLoadedSessionsOnce = false;
 let promptPasswordSessionId = null;
 let coldStartHintTimer = null;
 
@@ -308,13 +309,17 @@ function fetchAvailableSessions(isManual = false) {
   if (sessionsLoading && !isManual) return;
   sessionsLoading = true;
   sessionsError = null;
-  els.refreshSessionsBtn?.classList.add("is-spinning");
+  if (isManual) {
+    els.refreshSessionsBtn?.classList.add("is-spinning");
+  }
   if (coldStartHintTimer) clearTimeout(coldStartHintTimer);
   coldStartHintTimer = setTimeout(() => {
-    if (sessionsLoading) renderSessionsList(true);
+    if (sessionsLoading && (isManual || !hasLoadedSessionsOnce)) {
+      renderSessionsList(true);
+    }
   }, 2500);
 
-  if (availableSessions.length === 0) {
+  if (availableSessions.length === 0 && (isManual || !hasLoadedSessionsOnce)) {
     renderSessionsList(false);
   }
 
@@ -325,6 +330,7 @@ function fetchAvailableSessions(isManual = false) {
     },
     (res) => {
       sessionsLoading = false;
+      hasLoadedSessionsOnce = true;
       if (coldStartHintTimer) {
         clearTimeout(coldStartHintTimer);
         coldStartHintTimer = null;
@@ -333,18 +339,21 @@ function fetchAvailableSessions(isManual = false) {
 
       if (chrome.runtime.lastError || !res) {
         sessionsError = "Could not load group sessions.";
-        renderSessionsList(false);
+        if (isManual) showToast(sessionsError, "error");
+        if (isManual || availableSessions.length === 0) renderSessionsList(false);
         return;
       }
 
       if (!res.ok) {
         sessionsError = res.error || "Could not reach online server.";
-        if (isManual) showToast(sessionsError);
-        renderSessionsList(false);
+        if (isManual) showToast(sessionsError, "error");
+        if (isManual || availableSessions.length === 0) renderSessionsList(false);
         return;
       }
 
-      availableSessions = Array.isArray(res.sessions) ? res.sessions : [];
+      const nextSessions = Array.isArray(res.sessions) ? res.sessions : [];
+      const changed = JSON.stringify(nextSessions) !== JSON.stringify(availableSessions);
+      availableSessions = nextSessions;
       sessionsError = null;
       const activePassInput = document.activeElement?.classList?.contains("session-pass-input")
         ? document.activeElement
@@ -358,7 +367,7 @@ function fetchAvailableSessions(isManual = false) {
         renderSessionsList(false);
         return;
       }
-      if (!activePassInput) {
+      if (!activePassInput && (changed || isManual)) {
         renderSessionsList(false);
       }
     }
