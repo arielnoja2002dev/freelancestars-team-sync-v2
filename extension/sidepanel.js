@@ -522,6 +522,7 @@ let taskViewMode = "mytask"; // mytask | opentask
 let openTasksList = [];
 let openTasksLoading = false;
 let openTasksError = null;
+const openTaskStates = new Map(); // taskId -> "open" | "in_progress" | "done"
 
 function setConnectedTab(tab) {
   if (tab === "mytask" && activeConnectedTab === "mytask") {
@@ -847,18 +848,35 @@ function renderOpenTasks() {
 
   els.tasksContainer.innerHTML = filtered
     .map((t) => {
+      const localStatus = openTaskStates.get(t.taskId) || "open";
+      let badgeHtml = `<span class="task-badge badge-open">${escapeHtml(t.siteStatus || "Open")}</span>`;
+      if (localStatus === "in_progress") {
+        badgeHtml = `<span class="task-badge badge-progress">Editing</span>`;
+      } else if (localStatus === "done") {
+        badgeHtml = `<span class="task-badge badge-done">Done</span>`;
+      }
+
+      const buttons = [];
+      if (localStatus === "open") {
+        buttons.push(`<button class="btn btn-primary btn-xs" data-act="open_more_open" data-id="${escapeHtml(t.taskId)}">Show More</button>`);
+        buttons.push(`<button class="btn btn-success btn-xs" data-act="complete_open" data-id="${escapeHtml(t.taskId)}">Mark as Done</button>`);
+      } else if (localStatus === "in_progress") {
+        buttons.push(`<button class="btn btn-success btn-xs" data-act="complete_open" data-id="${escapeHtml(t.taskId)}">Mark as Done</button>`);
+        buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release_open" data-id="${escapeHtml(t.taskId)}">Release</button>`);
+        buttons.push(`<button class="btn btn-secondary btn-xs" data-act="copy_id" data-id="${escapeHtml(t.taskId)}">Copy ID</button>`);
+      } else {
+        buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release_open" data-id="${escapeHtml(t.taskId)}">Release</button>`);
+      }
+
       const metaParts = [t.project, t.type, t.deliveryDate ? `Due ${t.deliveryDate}` : ""].filter(Boolean);
       return `
         <article class="task-card">
           <div class="task-top">
             <button type="button" class="task-id-btn" data-act="goto_open" data-id="${escapeHtml(t.taskId)}" title="Jump to task in Open tasks">${t.hasRocket ? "🚀 " : ""}${escapeHtml(t.taskId)}</button>
-            <span class="task-badge badge-open">${escapeHtml(t.siteStatus || "Open")}</span>
+            ${badgeHtml}
           </div>
           <div class="task-meta">${escapeHtml(metaParts.join(" · "))}</div>
-          <div class="task-actions">
-            <button class="btn btn-primary btn-xs" data-act="open_more_open" data-id="${escapeHtml(t.taskId)}">Show More</button>
-            <button class="btn btn-secondary btn-xs" data-act="goto_open" data-id="${escapeHtml(t.taskId)}">Jump to Task</button>
-          </div>
+          <div class="task-actions">${buttons.join("")}</div>
         </article>
       `;
     })
@@ -962,7 +980,7 @@ function renderTasks() {
         const acceptDisabledAttr = hasActiveTask || pendingAccept
           ? ` disabled title="Release or finish your current task first"`
           : "";
-        buttons.push(`<button class="btn btn-primary btn-xs" data-act="accept" data-id="${escapeHtml(t.taskId)}"${acceptDisabledAttr}>Accept Task</button>`);
+        buttons.push(`<button class="btn btn-primary btn-xs" data-act="accept" data-id="${escapeHtml(t.taskId)}"${acceptDisabledAttr}>Show More</button>`);
         buttons.push(`<button class="btn btn-success btn-xs" data-act="complete" data-id="${escapeHtml(t.taskId)}"${acceptDisabledAttr}>Mark as Done</button>`);
       } else if (t.teamStatus === "in_progress" && (isMine || currentState.isHost)) {
         buttons.push(`<button class="btn btn-success btn-xs" data-act="complete" data-id="${escapeHtml(t.taskId)}">Mark as Done</button>`);
@@ -1004,7 +1022,17 @@ els.tasksContainer.addEventListener("click", (e) => {
   } else if (act === "goto_open") {
     chrome.runtime.sendMessage({ type: "TEAM_SYNC_SCROLL_TO_TASK", taskId, targetKind: "open_tasks" });
   } else if (act === "open_more_open") {
+    openTaskStates.set(taskId, "in_progress");
+    renderTasks();
     chrome.runtime.sendMessage({ type: "TEAM_SYNC_OPEN_TASK", taskId, targetKind: "open_tasks" });
+  } else if (act === "complete_open") {
+    openTaskStates.set(taskId, "done");
+    renderTasks();
+    chrome.runtime.sendMessage({ type: "TEAM_SYNC_RETURN_TO_TASKS" });
+  } else if (act === "release_open") {
+    openTaskStates.delete(taskId);
+    renderTasks();
+    chrome.runtime.sendMessage({ type: "TEAM_SYNC_RETURN_TO_TASKS" });
   } else if (act === "accept") {
     if (hasCurrentUserActiveTask() || pendingAccept) {
       showToast("Release or finish your current task first.");
