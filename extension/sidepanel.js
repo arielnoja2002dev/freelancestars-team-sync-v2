@@ -469,22 +469,37 @@ els.resetServerUrlBtn.addEventListener("click", () => {
   });
 });
 
-function openLeaveConfirm() {
-  if (currentState.isHost) {
-    els.confirmTitle.textContent = "End session for everyone?";
-    els.confirmMessage.textContent =
-      "Leaving as Host will stop this group session and clear synced tasks for all teammates.";
-    els.confirmOkBtn.textContent = "End Session";
-  } else {
-    els.confirmTitle.textContent = "Leave session?";
-    els.confirmMessage.textContent = "You will disconnect from the current group session.";
-    els.confirmOkBtn.textContent = "Leave";
-  }
+let pendingConfirmAction = null;
+
+function openConfirmModal({ title, message, okLabel, onConfirm }) {
+  els.confirmTitle.textContent = title;
+  els.confirmMessage.textContent = message;
+  els.confirmOkBtn.textContent = okLabel || "Confirm";
+  pendingConfirmAction = typeof onConfirm === "function" ? onConfirm : null;
   els.confirmModal.classList.remove("hidden");
   els.confirmCancelBtn.focus();
 }
 
+function openLeaveConfirm() {
+  if (currentState.isHost) {
+    openConfirmModal({
+      title: "End session for everyone?",
+      message: "Leaving as Host will stop this group session and clear synced tasks for all teammates.",
+      okLabel: "End Session",
+      onConfirm: () => chrome.runtime.sendMessage({ type: "TEAM_SYNC_DISCONNECT" }),
+    });
+  } else {
+    openConfirmModal({
+      title: "Leave session?",
+      message: "You will disconnect from the current group session.",
+      okLabel: "Leave",
+      onConfirm: () => chrome.runtime.sendMessage({ type: "TEAM_SYNC_DISCONNECT" }),
+    });
+  }
+}
+
 function closeLeaveConfirm() {
+  pendingConfirmAction = null;
   els.confirmModal.classList.add("hidden");
 }
 
@@ -495,8 +510,11 @@ els.reloadExtBtn.addEventListener("click", () => {
 els.disconnectBtn.addEventListener("click", openLeaveConfirm);
 els.confirmCancelBtn.addEventListener("click", closeLeaveConfirm);
 els.confirmOkBtn.addEventListener("click", () => {
+  const action = pendingConfirmAction;
   closeLeaveConfirm();
-  chrome.runtime.sendMessage({ type: "TEAM_SYNC_DISCONNECT" });
+  if (action) {
+    action();
+  }
 });
 els.confirmModal.addEventListener("click", (e) => {
   if (e.target === els.confirmModal) closeLeaveConfirm();
@@ -1140,11 +1158,27 @@ els.tasksContainer.addEventListener("click", (e) => {
       }
     });
   } else if (act === "release") {
-    sendAction({ type: "release_task", taskId }, (ok) => {
-      if (ok) {
-        chrome.runtime.sendMessage({ type: "TEAM_SYNC_RETURN_TO_TASKS" });
-      }
-    });
+    const targetTask = currentState.tasks && currentState.tasks[taskId];
+    const myLower = (currentState.name || "").trim().toLowerCase();
+    const assigneeLower = (targetTask?.assignee || "").trim().toLowerCase();
+    const isTeammateTask = currentState.isHost && assigneeLower && assigneeLower !== myLower;
+    const doRelease = () => {
+      sendAction({ type: "release_task", taskId }, (ok) => {
+        if (ok) {
+          chrome.runtime.sendMessage({ type: "TEAM_SYNC_RETURN_TO_TASKS" });
+        }
+      });
+    };
+    if (isTeammateTask) {
+      openConfirmModal({
+        title: "Release teammate's task?",
+        message: `Release ${taskId} from ${targetTask.assignee}? This will unlock it for everyone.`,
+        okLabel: "Release",
+        onConfirm: doRelease,
+      });
+    } else {
+      doRelease();
+    }
   } else if (act === "complete") {
     const targetTask = currentState.tasks && currentState.tasks[taskId];
     if (targetTask && targetTask.teamStatus === "open" && (hasCurrentUserActiveTask() || pendingAccept)) {
