@@ -29,7 +29,7 @@
     );
   }
 
-  function findTasksTable(rootDoc = document) {
+  function findTasksTable(rootDoc = document, targetKind = "my_tasks") {
     const tables = Array.from(rootDoc.querySelectorAll("table")).filter(
       (table) => !table.parentElement?.closest("table")
     );
@@ -50,9 +50,10 @@
       if (isSectionHeadingFor(el, "my tasks")) kind = "my_tasks";
       else if (
         isSectionHeadingFor(el, "open tasks") ||
-        isSectionHeadingFor(el, "available tasks") ||
-        isSectionHeadingFor(el, "completed tasks")
+        isSectionHeadingFor(el, "available tasks")
       ) {
+        kind = "open_tasks";
+      } else if (isSectionHeadingFor(el, "completed tasks")) {
         kind = "other";
       }
       if (!kind) continue;
@@ -66,7 +67,7 @@
       }
     }
 
-    if (!sectionHeadings.some((h) => h.kind === "my_tasks")) return null;
+    if (!sectionHeadings.some((h) => h.kind === targetKind)) return null;
 
     for (const table of matching) {
       let closestHeading = null;
@@ -75,7 +76,7 @@
           closestHeading = h;
         }
       }
-      if (closestHeading && closestHeading.kind === "my_tasks") {
+      if (closestHeading && closestHeading.kind === targetKind) {
         return table;
       }
     }
@@ -125,8 +126,8 @@
     };
   }
 
-  function scrapeFromDocument(rootDoc = document) {
-    const table = findTasksTable(rootDoc);
+  function scrapeFromDocument(rootDoc = document, targetKind = "my_tasks") {
+    const table = findTasksTable(rootDoc, targetKind);
     if (!table) return { found: false, tasks: [] };
 
     const colMap = getColumnIndexMap(table);
@@ -211,7 +212,7 @@
   }
 
   async function hotSyncScrape(options = {}) {
-    const { force = true, scrapeOnly = false } = options;
+    const { force = true, scrapeOnly = false, targetKind = "my_tasks" } = options;
     if (force && !scrapeOnly) {
       lastScrapedHash = "";
     }
@@ -226,7 +227,7 @@
       if (response.ok) {
         const html = await response.text();
         const parsedDoc = new DOMParser().parseFromString(html, "text/html");
-        const parsedResult = scrapeFromDocument(parsedDoc);
+        const parsedResult = scrapeFromDocument(parsedDoc, targetKind);
         if (parsedResult.found && parsedResult.tasks.length > 0) {
           result = parsedResult;
           usedFetchResult = true;
@@ -237,22 +238,24 @@
     }
 
     if (!result) {
-      result = scrapeFromDocument(document);
+      result = scrapeFromDocument(document, targetKind);
       usedFetchResult = false;
     }
 
-    if (scrapeOnly) {
+    const tableLabel = targetKind === "open_tasks" ? "Open tasks" : "My tasks";
+
+    if (scrapeOnly || targetKind === "open_tasks") {
       return {
         ok: Boolean(result.found),
         tasks: result.tasks,
         taskCount: result.tasks.length,
         tableFound: Boolean(result.found),
-        ...(result.found ? {} : { error: "My tasks table not found on /design_tasks." }),
+        ...(result.found ? {} : { error: `${tableLabel} table not found on /design_tasks.` }),
       };
     }
 
     if (!result.found) {
-      return { ok: false, error: "My tasks table not found on /design_tasks." };
+      return { ok: false, error: `${tableLabel} table not found on /design_tasks.` };
     }
 
     const allowEmptyPrune = Boolean(
@@ -261,8 +264,8 @@
     return sendScrapedTasks(result.tasks, force, allowEmptyPrune);
   }
 
-  function findRowByTaskId(taskId) {
-    const table = findTasksTable(document);
+  function findRowByTaskId(taskId, targetKind = "my_tasks") {
+    const table = findTasksTable(document, targetKind);
     if (!table) return null;
     const colMap = getColumnIndexMap(table);
     if (!colMap) return null;
@@ -279,8 +282,8 @@
     return null;
   }
 
-  function openShowMoreForTask(taskId) {
-    const row = findRowByTaskId(taskId);
+  function openShowMoreForTask(taskId, targetKind = "my_tasks") {
+    const row = findRowByTaskId(taskId, targetKind);
     if (!row) return false;
     const clickables = Array.from(row.querySelectorAll("a, button, [role='button'], span"));
     const showMoreEl = clickables.find(
@@ -293,8 +296,8 @@
     return false;
   }
 
-  function scrollToTaskRow(taskId) {
-    const row = findRowByTaskId(taskId);
+  function scrollToTaskRow(taskId, targetKind = "my_tasks") {
+    const row = findRowByTaskId(taskId, targetKind);
     if (!row) return false;
     row.scrollIntoView({ behavior: "smooth", block: "center" });
     const prevOutline = row.style.outline;
@@ -316,12 +319,13 @@
       hotSyncScrape({
         force: !msg.scrapeOnly,
         scrapeOnly: Boolean(msg.scrapeOnly),
+        targetKind: msg.targetKind || "my_tasks",
       }).then((res) => sendResponse(res));
       return true;
     } else if (msg.type === "TEAM_SYNC_OPEN_TASK" && msg.taskId) {
-      openShowMoreForTask(msg.taskId);
+      openShowMoreForTask(msg.taskId, msg.targetKind || "my_tasks");
     } else if (msg.type === "TEAM_SYNC_SCROLL_TO_TASK" && msg.taskId) {
-      scrollToTaskRow(msg.taskId);
+      scrollToTaskRow(msg.taskId, msg.targetKind || "my_tasks");
     }
   });
 

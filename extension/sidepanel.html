@@ -136,13 +136,13 @@
     <!-- Connected View -->
     <main id="connectedView" class="panel-body hidden">
       <div class="nav-tabs-3" role="tablist" aria-label="Session Sections">
-        <button class="role-tab active" data-tab="mytask" type="button" role="tab" aria-selected="true">MyTask</button>
+        <button id="taskModeTabBtn" class="role-tab active" data-tab="mytask" type="button" role="tab" aria-selected="true" title="Click again to switch between MyTask and OpenTask">MyTask</button>
         <button class="role-tab" data-tab="team" type="button" role="tab" aria-selected="false">Team (<span id="userCount">0</span>)</button>
         <button class="role-tab" data-tab="setting" type="button" role="tab" aria-selected="false">Setting</button>
       </div>
 
       <section id="tabMytask" class="tasks-section">
-        <div class="filter-bar">
+        <div id="taskFilterBar" class="filter-bar">
           <div class="filter-tabs" role="tablist" aria-label="Task Filters">
             <button class="filter-chip active" data-filter="all" type="button" role="tab" aria-selected="true">All <span class="chip-count" id="countAll">0</span></button>
             <button class="filter-chip" data-filter="my_done" type="button" role="tab" aria-selected="false">My Done <span class="chip-count" id="countMyDone">0</span></button>

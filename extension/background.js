@@ -495,13 +495,14 @@ function sendWs(payload) {
   return false;
 }
 
-async function sendTabScrapeRequest(tabId, scrapeOnly = false) {
+async function sendTabScrapeRequest(tabId, scrapeOnly = false, targetKind = "my_tasks") {
   let resp = null;
   let error = null;
   try {
     resp = await chrome.tabs.sendMessage(tabId, {
       type: "TEAM_SYNC_REQUEST_SCRAPE",
       scrapeOnly,
+      targetKind,
     });
   } catch {
     try {
@@ -509,6 +510,7 @@ async function sendTabScrapeRequest(tabId, scrapeOnly = false) {
       resp = await chrome.tabs.sendMessage(tabId, {
         type: "TEAM_SYNC_REQUEST_SCRAPE",
         scrapeOnly,
+        targetKind,
       });
     } catch (err) {
       error = err?.message || "Could not reach /design_tasks tab.";
@@ -517,7 +519,9 @@ async function sendTabScrapeRequest(tabId, scrapeOnly = false) {
   return { resp, error };
 }
 
-async function requestTabResync() {
+async function requestTabResync(options = {}) {
+  const targetKind = options.targetKind || "my_tasks";
+  const scrapeOnly = targetKind === "open_tasks";
   const tabs = await chrome.tabs.query({ url: "https://*.freelancestars.org/design_tasks*" });
   const validTabs = (tabs || []).filter((t) => t && t.id != null);
   if (validTabs.length === 0) {
@@ -545,7 +549,7 @@ async function requestTabResync() {
   if (!selectedTab && validTabs.length > 1) {
     let fallbackWithTable = null;
     for (const tab of validTabs) {
-      const { resp, error } = await sendTabScrapeRequest(tab.id, true);
+      const { resp, error } = await sendTabScrapeRequest(tab.id, true, targetKind);
       if (error) lastError = error;
       if (resp && resp.ok && Array.isArray(resp.tasks) && resp.tasks.length > 0) {
         selectedTab = tab;
@@ -564,7 +568,7 @@ async function requestTabResync() {
     selectedTab = validTabs[0];
   }
 
-  const { resp, error } = await sendTabScrapeRequest(selectedTab.id, false);
+  const { resp, error } = await sendTabScrapeRequest(selectedTab.id, scrapeOnly, targetKind);
   if (error) lastError = error;
 
   if (resp && resp.ok) {
@@ -575,6 +579,7 @@ async function requestTabResync() {
     return {
       ok: true,
       count: 1,
+      tasks: Array.isArray(resp.tasks) ? resp.tasks : undefined,
       taskCount: typeof resp.taskCount === "number" ? resp.taskCount : undefined,
     };
   }
@@ -643,7 +648,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
 
   if (msg.type === "TEAM_SYNC_SYNC_NOW") {
-    requestTabResync().then((res) => sendResponse(res));
+    requestTabResync({ targetKind: msg.targetKind || "my_tasks" }).then((res) => sendResponse(res));
     return true;
   }
 
@@ -652,11 +657,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       for (const tab of tabs || []) {
         if (tab.id == null) continue;
         try {
-          await chrome.tabs.sendMessage(tab.id, { type: msg.type, taskId: msg.taskId });
+          await chrome.tabs.sendMessage(tab.id, {
+            type: msg.type,
+            taskId: msg.taskId,
+            targetKind: msg.targetKind || "my_tasks",
+          });
         } catch {
           try {
             await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
-            await chrome.tabs.sendMessage(tab.id, { type: msg.type, taskId: msg.taskId });
+            await chrome.tabs.sendMessage(tab.id, {
+              type: msg.type,
+              taskId: msg.taskId,
+              targetKind: msg.targetKind || "my_tasks",
+            });
           } catch {}
         }
       }

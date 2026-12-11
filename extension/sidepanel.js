@@ -35,6 +35,8 @@ const els = {
   newPasswordInput: document.getElementById("newPasswordInput"),
   nonHostSettingNote: document.getElementById("nonHostSettingNote"),
   tabMytask: document.getElementById("tabMytask"),
+  taskModeTabBtn: document.getElementById("taskModeTabBtn"),
+  taskFilterBar: document.getElementById("taskFilterBar"),
   tabTeam: document.getElementById("tabTeam"),
   tabSetting: document.getElementById("tabSetting"),
   searchInput: document.getElementById("searchInput"),
@@ -516,8 +518,24 @@ els.passwordForm.addEventListener("submit", (e) => {
 });
 
 let activeConnectedTab = "mytask";
+let taskViewMode = "mytask"; // mytask | opentask
+let openTasksList = [];
+let openTasksLoading = false;
+let openTasksError = null;
 
 function setConnectedTab(tab) {
+  if (tab === "mytask" && activeConnectedTab === "mytask") {
+    taskViewMode = taskViewMode === "mytask" ? "opentask" : "mytask";
+    if (els.taskModeTabBtn) {
+      els.taskModeTabBtn.textContent = taskViewMode === "opentask" ? "OpenTask" : "MyTask";
+    }
+    renderTasks();
+    if (taskViewMode === "opentask") {
+      fetchOpenTasks(false);
+    }
+    return;
+  }
+
   activeConnectedTab = tab;
   document.querySelectorAll(".nav-tabs-3 .role-tab").forEach((btn) => {
     const isActive = btn.dataset.tab === tab;
@@ -527,6 +545,9 @@ function setConnectedTab(tab) {
   els.tabMytask.classList.toggle("hidden", tab !== "mytask");
   els.tabTeam.classList.toggle("hidden", tab !== "team");
   els.tabSetting.classList.toggle("hidden", tab !== "setting");
+  if (tab === "mytask") {
+    renderTasks();
+  }
 }
 
 document.querySelectorAll(".nav-tabs-3 .role-tab").forEach((btn) => {
@@ -615,7 +636,48 @@ els.clearSearchBtn.addEventListener("click", () => {
 
 let isSyncing = false;
 
+function fetchOpenTasks(isManual = false) {
+  if (openTasksLoading) return;
+  openTasksLoading = true;
+  openTasksError = null;
+  els.syncReloadBtn?.classList.add("is-spinning");
+  if (els.syncReloadBtn) els.syncReloadBtn.disabled = true;
+  if (openTasksList.length === 0) {
+    renderTasks();
+  }
+
+  chrome.runtime.sendMessage(
+    { type: "TEAM_SYNC_SYNC_NOW", targetKind: "open_tasks" },
+    (res) => {
+      openTasksLoading = false;
+      els.syncReloadBtn?.classList.remove("is-spinning");
+      if (els.syncReloadBtn) els.syncReloadBtn.disabled = false;
+
+      if (chrome.runtime.lastError || !res || !res.ok) {
+        openTasksError =
+          chrome.runtime.lastError?.message ||
+          res?.error ||
+          "Open freelancestars.org/design_tasks to load Open tasks.";
+        if (isManual) showToast(openTasksError, "error");
+        renderTasks();
+        return;
+      }
+
+      openTasksList = Array.isArray(res.tasks) ? res.tasks : [];
+      openTasksError = null;
+      if (isManual) {
+        showToast(`Loaded ${openTasksList.length} open task${openTasksList.length === 1 ? "" : "s"}`);
+      }
+      renderTasks();
+    }
+  );
+}
+
 function triggerSyncFromTab() {
+  if (taskViewMode === "opentask") {
+    fetchOpenTasks(true);
+    return;
+  }
   if (isSyncing) return;
   isSyncing = true;
   els.syncReloadBtn?.classList.add("is-spinning");
@@ -719,7 +781,78 @@ function hasCurrentUserActiveTask() {
   );
 }
 
+function renderOpenTasks() {
+  if (openTasksLoading && openTasksList.length === 0) {
+    els.tasksContainer.innerHTML = `
+      <div class="empty-state">
+        <div>Loading Open tasks from <strong>freelancestars.org/design_tasks</strong>...</div>
+      </div>`;
+    return;
+  }
+
+  if (openTasksError && openTasksList.length === 0) {
+    els.tasksContainer.innerHTML = `
+      <div class="empty-state">
+        <div>${escapeHtml(openTasksError)}</div>
+        <div class="task-actions" style="justify-content:center; margin-top:10px;">
+          <button class="btn btn-primary btn-xs" id="emptyOpenSyncBtn" type="button">Sync Open Tasks</button>
+        </div>
+      </div>`;
+    document.getElementById("emptyOpenSyncBtn")?.addEventListener("click", () => fetchOpenTasks(true));
+    return;
+  }
+
+  const filtered = openTasksList.filter((t) => {
+    if (!searchQuery) return true;
+    const hay = `${t.taskId || ""} ${t.project || ""} ${t.type || ""}`.toLowerCase();
+    return hay.includes(searchQuery);
+  });
+
+  if (filtered.length === 0) {
+    els.tasksContainer.innerHTML = `
+      <div class="empty-state">
+        <div>${
+          openTasksList.length === 0
+            ? "No Open tasks found on <strong>freelancestars.org/design_tasks</strong>."
+            : "No Open tasks match your search."
+        }</div>
+        <div class="task-actions" style="justify-content:center; margin-top:10px;">
+          <button class="btn btn-primary btn-xs" id="emptyOpenRefreshBtn" type="button">Refresh Open Tasks</button>
+        </div>
+      </div>`;
+    document.getElementById("emptyOpenRefreshBtn")?.addEventListener("click", () => fetchOpenTasks(true));
+    return;
+  }
+
+  els.tasksContainer.innerHTML = filtered
+    .map((t) => {
+      const metaParts = [t.project, t.type, t.deliveryDate ? `Due ${t.deliveryDate}` : ""].filter(Boolean);
+      return `
+        <article class="task-card">
+          <div class="task-top">
+            <button type="button" class="task-id-btn" data-act="goto_open" data-id="${escapeHtml(t.taskId)}" title="Jump to task in Open tasks">${t.hasRocket ? "🚀 " : ""}${escapeHtml(t.taskId)}</button>
+            <span class="task-badge badge-open">${escapeHtml(t.siteStatus || "Open")}</span>
+          </div>
+          <div class="task-meta">${escapeHtml(metaParts.join(" · "))}</div>
+          <div class="task-actions">
+            <button class="btn btn-primary btn-xs" data-act="open_more_open" data-id="${escapeHtml(t.taskId)}">Show More</button>
+            <button class="btn btn-secondary btn-xs" data-act="goto_open" data-id="${escapeHtml(t.taskId)}">Jump to Task</button>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
 function renderTasks() {
+  if (els.taskFilterBar) {
+    els.taskFilterBar.classList.toggle("hidden", taskViewMode === "opentask");
+  }
+  if (taskViewMode === "opentask") {
+    renderOpenTasks();
+    return;
+  }
+
   const allTasks = Object.values(currentState.tasks || {}).sort(compareTasksNewestFirst);
   const myName = (currentState.name || "").trim().toLowerCase();
   const hasActiveTask = hasCurrentUserActiveTask();
@@ -846,7 +979,11 @@ els.tasksContainer.addEventListener("click", (e) => {
   if (!taskId) return;
 
   if (act === "goto") {
-    chrome.runtime.sendMessage({ type: "TEAM_SYNC_SCROLL_TO_TASK", taskId });
+    chrome.runtime.sendMessage({ type: "TEAM_SYNC_SCROLL_TO_TASK", taskId, targetKind: "my_tasks" });
+  } else if (act === "goto_open") {
+    chrome.runtime.sendMessage({ type: "TEAM_SYNC_SCROLL_TO_TASK", taskId, targetKind: "open_tasks" });
+  } else if (act === "open_more_open") {
+    chrome.runtime.sendMessage({ type: "TEAM_SYNC_OPEN_TASK", taskId, targetKind: "open_tasks" });
   } else if (act === "accept") {
     if (hasCurrentUserActiveTask() || pendingAccept) {
       showToast("Release or finish your current task first.");
