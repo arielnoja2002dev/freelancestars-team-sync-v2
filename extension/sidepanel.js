@@ -50,6 +50,7 @@ const els = {
   confirmModal: document.getElementById("confirmModal"),
   confirmTitle: document.getElementById("confirmTitle"),
   confirmMessage: document.getElementById("confirmMessage"),
+  confirmChecklist: document.getElementById("confirmChecklist"),
   confirmCancelBtn: document.getElementById("confirmCancelBtn"),
   confirmOkBtn: document.getElementById("confirmOkBtn"),
   toast: document.getElementById("toast"),
@@ -471,11 +472,38 @@ els.resetServerUrlBtn.addEventListener("click", () => {
 
 let pendingConfirmAction = null;
 
-function openConfirmModal({ title, message, okLabel, onConfirm }) {
+function openConfirmModal({ title, message, okLabel, checklist, onConfirm }) {
   els.confirmTitle.textContent = title;
   els.confirmMessage.textContent = message;
   els.confirmOkBtn.textContent = okLabel || "Confirm";
   pendingConfirmAction = typeof onConfirm === "function" ? onConfirm : null;
+
+  if (Array.isArray(checklist) && checklist.length > 0 && els.confirmChecklist) {
+    els.confirmChecklist.innerHTML = checklist
+      .map(
+        (item, idx) => `
+          <label class="modal-check-item">
+            <input type="checkbox" class="modal-check-input" data-check-idx="${idx}" />
+            <span>${escapeHtml(item)}</span>
+          </label>`
+      )
+      .join("");
+    els.confirmChecklist.classList.remove("hidden");
+    els.confirmOkBtn.disabled = true;
+
+    const updateConfirmState = () => {
+      const inputs = Array.from(els.confirmChecklist.querySelectorAll(".modal-check-input"));
+      els.confirmOkBtn.disabled = !inputs.every((cb) => cb.checked);
+    };
+    els.confirmChecklist.querySelectorAll(".modal-check-input").forEach((cb) => {
+      cb.addEventListener("change", updateConfirmState);
+    });
+  } else if (els.confirmChecklist) {
+    els.confirmChecklist.innerHTML = "";
+    els.confirmChecklist.classList.add("hidden");
+    els.confirmOkBtn.disabled = false;
+  }
+
   els.confirmModal.classList.remove("hidden");
   els.confirmCancelBtn.focus();
 }
@@ -500,6 +528,11 @@ function openLeaveConfirm() {
 
 function closeLeaveConfirm() {
   pendingConfirmAction = null;
+  if (els.confirmChecklist) {
+    els.confirmChecklist.innerHTML = "";
+    els.confirmChecklist.classList.add("hidden");
+  }
+  els.confirmOkBtn.disabled = false;
   els.confirmModal.classList.add("hidden");
 }
 
@@ -1191,10 +1224,21 @@ els.tasksContainer.addEventListener("click", (e) => {
     if (targetTask && targetTask.teamStatus === "open" && (hasCurrentUserActiveTask() || pendingAccept)) {
       return;
     }
-    sendAction({ type: "complete_task", taskId }, (ok) => {
-      if (ok) {
-        chrome.runtime.sendMessage({ type: "TEAM_SYNC_RETURN_TO_TASKS" });
-      }
+    openConfirmModal({
+      title: "Mark task as Done?",
+      message: `Before marking ${taskId} as done, please check both items:`,
+      okLabel: "Mark as Done",
+      checklist: [
+        "Finalized new version (no *_prepared.svg left)",
+        "Confirmed task on FreelanceStars (selected version & submitted)",
+      ],
+      onConfirm: () => {
+        sendAction({ type: "complete_task", taskId }, (ok) => {
+          if (ok) {
+            chrome.runtime.sendMessage({ type: "TEAM_SYNC_RETURN_TO_TASKS" });
+          }
+        });
+      },
     });
   } else if (act === "unlock") sendAction({ type: "host_unlock_task", taskId });
   else if (act === "redo") sendAction({ type: "redo_task", taskId });
