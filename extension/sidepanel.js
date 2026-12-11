@@ -636,6 +636,25 @@ els.clearSearchBtn.addEventListener("click", () => {
 
 let isSyncing = false;
 
+function sendSyncMessage(targetKind) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage({ type: "TEAM_SYNC_SYNC_NOW", targetKind }, (res) => {
+      if (chrome.runtime.lastError) {
+        resolve({ ok: false, error: chrome.runtime.lastError.message });
+      } else {
+        resolve(res || { ok: false, error: "Sync failed." });
+      }
+    });
+  });
+}
+
+function formatSyncToast(myCount, openCount) {
+  const parts = [];
+  if (typeof myCount === "number") parts.push(`${myCount} MyTask`);
+  if (typeof openCount === "number") parts.push(`${openCount} OpenTask`);
+  return parts.length > 0 ? `Synced ${parts.join(" · ")}` : "Tasks synced";
+}
+
 function fetchOpenTasks(isManual = false) {
   if (openTasksLoading) return;
   openTasksLoading = true;
@@ -646,31 +665,33 @@ function fetchOpenTasks(isManual = false) {
     renderTasks();
   }
 
-  chrome.runtime.sendMessage(
-    { type: "TEAM_SYNC_SYNC_NOW", targetKind: "open_tasks" },
-    (res) => {
-      openTasksLoading = false;
-      els.syncReloadBtn?.classList.remove("is-spinning");
-      if (els.syncReloadBtn) els.syncReloadBtn.disabled = false;
+  const tasksToRun = isManual
+    ? Promise.all([sendSyncMessage("open_tasks"), sendSyncMessage("my_tasks")])
+    : sendSyncMessage("open_tasks").then((openRes) => [openRes, null]);
 
-      if (chrome.runtime.lastError || !res || !res.ok) {
-        openTasksError =
-          chrome.runtime.lastError?.message ||
-          res?.error ||
-          "Open freelancestars.org/design_tasks to load Open tasks.";
-        if (isManual) showToast(openTasksError, "error");
-        renderTasks();
-        return;
-      }
+  tasksToRun.then(([res, myRes]) => {
+    openTasksLoading = false;
+    els.syncReloadBtn?.classList.remove("is-spinning");
+    if (els.syncReloadBtn) els.syncReloadBtn.disabled = false;
 
-      openTasksList = Array.isArray(res.tasks) ? res.tasks : [];
-      openTasksError = null;
-      if (isManual) {
-        showToast(`Loaded ${openTasksList.length} open task${openTasksList.length === 1 ? "" : "s"}`);
-      }
+    if (!res || !res.ok) {
+      openTasksError = res?.error || "Open freelancestars.org/design_tasks to load Open tasks.";
+      if (isManual) showToast(openTasksError, "error");
       renderTasks();
+      return;
     }
-  );
+
+    openTasksList = Array.isArray(res.tasks) ? res.tasks : [];
+    openTasksError = null;
+    if (isManual) {
+      const myCount =
+        myRes && myRes.ok && typeof myRes.taskCount === "number"
+          ? myRes.taskCount
+          : Object.keys(currentState.tasks || {}).length;
+      showToast(formatSyncToast(myCount, openTasksList.length));
+    }
+    renderTasks();
+  });
 }
 
 function triggerSyncFromTab() {
@@ -683,23 +704,23 @@ function triggerSyncFromTab() {
   els.syncReloadBtn?.classList.add("is-spinning");
   if (els.syncReloadBtn) els.syncReloadBtn.disabled = true;
 
-  chrome.runtime.sendMessage({ type: "TEAM_SYNC_SYNC_NOW" }, (res) => {
+  Promise.all([sendSyncMessage("my_tasks"), sendSyncMessage("open_tasks")]).then(([myRes, openRes]) => {
     isSyncing = false;
     els.syncReloadBtn?.classList.remove("is-spinning");
     if (els.syncReloadBtn) els.syncReloadBtn.disabled = false;
 
-    if (chrome.runtime.lastError) {
-      showToast("Sync failed: " + chrome.runtime.lastError.message);
-      return;
+    if (openRes && openRes.ok && Array.isArray(openRes.tasks)) {
+      openTasksList = openRes.tasks;
+      openTasksError = null;
     }
-    if (res && res.ok) {
-      if (typeof res.taskCount === "number") {
-        showToast(`Synced ${res.taskCount} task${res.taskCount === 1 ? "" : "s"}`);
-      } else {
-        showToast("My tasks synced");
-      }
+
+    if (myRes && myRes.ok) {
+      const myCount = typeof myRes.taskCount === "number" ? myRes.taskCount : undefined;
+      const openCount =
+        openRes && openRes.ok && typeof openRes.taskCount === "number" ? openRes.taskCount : undefined;
+      showToast(formatSyncToast(myCount, openCount));
     } else {
-      showToast(res?.error || "Open freelancestars.org/design_tasks to sync.");
+      showToast(myRes?.error || "Open freelancestars.org/design_tasks to sync.", "error");
     }
   });
 }
