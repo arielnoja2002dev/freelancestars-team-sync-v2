@@ -650,9 +650,6 @@ input:focus-visible {
   border-color: var(--primary);
   color: var(--text);
 }
-.filter-chip:active {
-  transform: scale(0.97);
-}
 
 .copy-ids-btn {
   display: inline-flex;
@@ -673,9 +670,6 @@ input:focus-visible {
   background: var(--success);
   border-color: var(--success);
   color: #fff;
-}
-.copy-ids-btn:active {
-  transform: scale(0.97);
 }
 
 .chip-count {
