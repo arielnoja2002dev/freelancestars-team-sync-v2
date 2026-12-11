@@ -602,17 +602,22 @@ function compareTasksNewestFirst(a, b) {
 els.copyDoneIdsBtn.addEventListener("click", async () => {
   const myName = (currentState.name || "").trim().toLowerCase();
   const myUpper = (currentState.name || "TEAM").trim().toUpperCase();
-  const doneIds = Object.values(currentState.tasks || {})
-    .filter((t) => {
-      if (t.teamStatus !== "done" || !t.taskId) return false;
-      if (activeFilter === "my_done") {
-        const doneOwner = (t.completedBy || t.assignee || "").trim().toLowerCase();
-        return doneOwner === myName;
-      }
-      return true;
-    })
-    .sort(compareTasksNewestFirst)
-    .map((t) => t.taskId);
+  const doneIds =
+    taskViewMode === "opentask"
+      ? openTasksList
+          .filter((t) => t && t.taskId && openTaskStates.get(t.taskId) === "done")
+          .map((t) => t.taskId)
+      : Object.values(currentState.tasks || {})
+          .filter((t) => {
+            if (t.teamStatus !== "done" || !t.taskId) return false;
+            if (activeFilter === "my_done") {
+              const doneOwner = (t.completedBy || t.assignee || "").trim().toLowerCase();
+              return doneOwner === myName;
+            }
+            return true;
+          })
+          .sort(compareTasksNewestFirst)
+          .map((t) => t.taskId);
 
   if (doneIds.length === 0) {
     showToast("No done tasks to copy.");
@@ -825,6 +830,19 @@ function hasActiveOpenTask() {
 }
 
 function renderOpenTasks() {
+  let activeCount = 0;
+  let doneCount = 0;
+  for (const t of openTasksList) {
+    if (openTaskStates.get(t.taskId) === "done") {
+      doneCount++;
+    } else {
+      activeCount++;
+    }
+  }
+  els.countAll.textContent = String(activeCount);
+  els.countMyDone.textContent = String(doneCount);
+  els.countAllDone.textContent = String(doneCount);
+
   if (openTasksLoading && openTasksList.length === 0) {
     els.tasksContainer.innerHTML = `
       <div class="empty-state">
@@ -842,20 +860,44 @@ function renderOpenTasks() {
   }
 
   const filtered = openTasksList.filter((t) => {
+    const localStatus = openTaskStates.get(t.taskId) || "open";
+    if (activeFilter === "my_done" || activeFilter === "all_done") {
+      if (localStatus !== "done") return false;
+    } else {
+      if (localStatus === "done") return false;
+    }
     if (!searchQuery) return true;
     const hay = `${t.taskId || ""} ${t.project || ""} ${t.type || ""}`.toLowerCase();
     return hay.includes(searchQuery);
   });
 
   if (filtered.length === 0) {
-    els.tasksContainer.innerHTML = `
-      <div class="empty-state">
-        <div>${
-          openTasksList.length === 0
-            ? "No Open tasks found on <strong>freelancestars.org/design_tasks</strong>."
-            : "No Open tasks match your search."
-        }</div>
-      </div>`;
+    if (openTasksList.length === 0) {
+      els.tasksContainer.innerHTML = `
+        <div class="empty-state">
+          <div>No Open tasks found on <strong>freelancestars.org/design_tasks</strong>.</div>
+        </div>`;
+    } else {
+      els.tasksContainer.innerHTML = `
+        <div class="empty-state">
+          <div>No Open tasks match your current filter or search.</div>
+          <div class="task-actions" style="justify-content:center; margin-top:10px;">
+            <button class="btn btn-secondary btn-xs" id="emptyOpenClearFilterBtn" type="button">Show All Tasks</button>
+          </div>
+        </div>`;
+      document.getElementById("emptyOpenClearFilterBtn")?.addEventListener("click", () => {
+        activeFilter = "all";
+        searchQuery = "";
+        els.searchInput.value = "";
+        els.clearSearchBtn.classList.add("hidden");
+        document.querySelectorAll(".filter-chip").forEach((c) => {
+          const isSelected = c.dataset.filter === "all";
+          c.classList.toggle("active", isSelected);
+          c.setAttribute("aria-selected", String(isSelected));
+        });
+        renderTasks();
+      });
+    }
     return;
   }
 
@@ -881,8 +923,8 @@ function renderOpenTasks() {
         buttons.push(`<button class="btn btn-success btn-xs" data-act="complete_open" data-id="${escapeHtml(t.taskId)}">Mark as Done</button>`);
         buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release_open" data-id="${escapeHtml(t.taskId)}">Release</button>`);
         buttons.push(`<button class="btn btn-secondary btn-xs" data-act="copy_id" data-id="${escapeHtml(t.taskId)}">Copy ID</button>`);
-      } else {
-        buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release_open" data-id="${escapeHtml(t.taskId)}">Release</button>`);
+      } else if (localStatus === "done" && (activeFilter === "my_done" || activeFilter === "all_done")) {
+        buttons.push(`<button class="btn btn-secondary btn-xs" data-act="release_open" data-id="${escapeHtml(t.taskId)}">Redo Task</button>`);
       }
 
       const metaParts = [t.project, t.type, t.deliveryDate ? `Due ${t.deliveryDate}` : ""].filter(Boolean);
@@ -902,7 +944,7 @@ function renderOpenTasks() {
 
 function renderTasks() {
   if (els.taskFilterBar) {
-    els.taskFilterBar.classList.toggle("hidden", taskViewMode === "opentask");
+    els.taskFilterBar.classList.remove("hidden");
   }
   if (taskViewMode === "opentask") {
     renderOpenTasks();
