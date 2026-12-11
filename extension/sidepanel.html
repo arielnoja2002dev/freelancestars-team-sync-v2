@@ -144,8 +144,26 @@
       <section id="tabMytask" class="tasks-section">
         <div id="taskFilterBar" class="filter-bar">
           <div class="filter-tabs" role="tablist" aria-label="Task Filters">
-            <button class="filter-chip active" data-filter="all" type="button" role="tab" aria-selected="true">All <span class="chip-count" id="countAll">0</span></button>
-            <button id="doneFilterBtn" class="filter-chip" data-filter="done_toggle" type="button" role="tab" aria-selected="false" title="Click again to switch between My Task and Team Task"><span id="doneFilterLabel">My Task</span> <span class="chip-count" id="countDone">0</span></button>
+            <button class="filter-chip active" data-filter="all" type="button" role="tab" aria-selected="true" title="All Active Tasks" aria-label="All Active Tasks">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="8" y1="6" x2="21" y2="6" />
+                <line x1="8" y1="12" x2="21" y2="12" />
+                <line x1="8" y1="18" x2="21" y2="18" />
+                <line x1="3" y1="6" x2="3.01" y2="6" />
+                <line x1="3" y1="12" x2="3.01" y2="12" />
+                <line x1="3" y1="18" x2="3.01" y2="18" />
+              </svg>
+              <span class="chip-count" id="countAll">0</span>
+            </button>
+            <button id="doneFilterBtn" class="filter-chip" data-filter="done_toggle" type="button" role="tab" aria-selected="false" title="My Done (click again for Team Done)" aria-label="My Done">
+              <span id="doneFilterLabel" style="display:inline-flex; align-items:center;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+              </span>
+              <span class="chip-count" id="countDone">0</span>
+            </button>
           </div>
           <div style="margin-left:auto; display:flex; align-items:center; gap:4px; flex-shrink:0;">
             <button id="copyDoneIdsBtn" class="btn btn-ghost btn-icon-sm" type="button" title="Copy all Done Task IDs (one per line)" aria-label="Copy all Done Task IDs">
